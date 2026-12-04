@@ -46,11 +46,19 @@ let checked = 0;
 const skipped = new Set();
 for (const file of html(dist)) {
   const text = readFileSync(file, 'utf8');
+  // The page's own URL path, for resolving relative links (`guide/intro/` on the home page).
+  const page = `${base}/${path.relative(dist, file).replace(/index\.html$/, '').replace(/\.html$/, '/')}`;
   for (const m of text.matchAll(/\s(?:href|src)="([^"]+)"/g)) {
-    const url = m[1];
-    if (!url.startsWith('/') || url.startsWith('//')) continue;
+    let url = m[1];
+    if (/^(#|[a-z][a-z0-9+.-]*:|\/\/)/i.test(url)) continue;
+    if (!url.startsWith('/')) url = new URL(url, `https://site${page}`).pathname;
     const rel = target(url);
-    if (rel === null) continue;
+    if (rel === null) {
+      // A root link without the base works locally but 404s once deployed under it.
+      broken += 1;
+      console.error(`broken (missing base ${base}): ${url} in ${path.relative(dist, file)}`);
+      continue;
+    }
     checked += 1;
     if (exists(rel)) continue;
     const root = generatedRoot(rel);
