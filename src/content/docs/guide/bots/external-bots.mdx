@@ -2,7 +2,7 @@
 title: "External bots with zaun-client"
 description: "A bot that runs outside the host and joins like a member, using zaun-client in Rust or JavaScript."
 sidebar:
-  order: 13
+  order: 17
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
@@ -20,12 +20,25 @@ Compared with a hosted bot:
 | Sandbox | enforced by the host | none: it's your program |
 | Installs | by the owner or operator | joins with an invite |
 | Reads messages | only with `message_content` | whatever its roles let it see |
-| Slash commands, components, modals | yes | the protocol supports them; typed `zaun-client` APIs are [coming](/resources/coming-soon/) |
-| Voice | not yet | yes (`AudioPlayer`) |
+| Slash commands, components, modals | yes | yes: `setCommands`, the `interactionCreate` event and its `Interaction` |
+| Direct messages | with `dms` | yes: `member.send(..)` |
+| Voice | yes (`voice`, played by the host) | yes (`AudioPlayer`) |
 
 ## A text-command bot
 
 <Tabs syncKey="lang">
+<TabItem label="JavaScript">
+
+```js
+import { Client } from "zaun-client";
+
+const client = await Client.start({ name: "Ping bot", key: process.env.ZAUN_KEY });
+client.on("messageCreate", async (message) => {
+  if (!message.mine && message.content === "!ping") await message.reply("pong");
+});
+```
+
+</TabItem>
 <TabItem label="Rust">
 
 ```rust
@@ -42,21 +55,67 @@ for event in client.events() {
 ```
 
 </TabItem>
+</Tabs>
+
+The owner marks such a member as a bot (`registerBot`, or Settings → Bots in the app), so it gets a
+BOT badge and a card like a hosted one. Once marked, it can register slash commands and answer
+interactions.
+
+## Slash commands, buttons and modals
+
+<Tabs syncKey="lang">
 <TabItem label="JavaScript">
 
 ```js
-import { Client } from "zaun-client";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Client, CommandBuilder } from "zaun-client";
 
-const client = await Client.start({ name: "Ping bot", key: process.env.ZAUN_KEY });
-client.on("messageCreate", async (message) => {
-  if (!message.mine && message.content === "!ping") await message.reply("pong");
+client.on("appsReady", async (community) => {
+  await community.setCommands([
+    new CommandBuilder().setName("ping").setDescription("Check the bot is alive"),
+  ]);
 });
+
+client.on("interactionCreate", async (interaction) => {
+  if (interaction.commandName === "ping") {
+    await interaction.reply({
+      content: "pong",
+      components: [new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("again").setLabel("Ping again").setStyle(ButtonStyle.Primary))],
+    });
+  } else if (interaction.customId === "again") {
+    await interaction.update({ content: "pong, again" });
+  }
+});
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+use zaun_client::protocol::command::object::InteractionType;
+use zaun_client::ui::{ActionRow, Button, CommandBuilder};
+use zaun_client::{Event, Response};
+
+for event in client.events() {
+    match event {
+        Event::AppsReady(community) => {
+            community.set_commands(vec![CommandBuilder::slash("ping", "Check the bot is alive").build()])?;
+        }
+        Event::InteractionCreate(i) => match (i.kind(), i.command_name(), i.custom_id()) {
+            (InteractionType::ApplicationCommand, Some("ping"), _) => { i.reply("pong")?; }
+            (InteractionType::MessageComponent, _, Some("again")) => { /* i.respond(Response::update(..)) */ }
+            _ => {}
+        },
+        _ => {}
+    }
+}
 ```
 
 </TabItem>
 </Tabs>
 
-The owner can mark such a member as a bot, so it gets a BOT badge and a card like a hosted one.
+The complete Rust program is `zaun/examples/slash_bot.rs` in zaun-client; a JavaScript bot that
+greets members by DM is `zaun/examples/dm_bot.mjs`.
 
 ## Resulting code
 

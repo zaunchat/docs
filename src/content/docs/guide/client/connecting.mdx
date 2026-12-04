@@ -12,16 +12,6 @@ import { Tabs, TabItem, Steps } from '@astrojs/starlight/components';
 1. **Start a client.** A client keeps its keys and state in a store sealed with a passphrase.
 
    <Tabs syncKey="lang">
-   <TabItem label="Rust">
-
-   ```rust
-   use zaun_client::Client;
-
-   // Keys and state live under ./bot/zaun/ (key files mode 0600).
-   let client = Client::builder("./bot").name("Ping bot").key("store passphrase").start()?;
-   ```
-
-   </TabItem>
    <TabItem label="JavaScript">
 
    ```js
@@ -35,6 +25,16 @@ import { Tabs, TabItem, Steps } from '@astrojs/starlight/components';
    ```
 
    </TabItem>
+   <TabItem label="Rust">
+
+   ```rust
+   use zaun_client::Client;
+
+   // Keys and state live under ./bot/zaun/ (key files mode 0600).
+   let client = Client::builder("./bot").name("Ping bot").key("store passphrase").start()?;
+   ```
+
+   </TabItem>
    </Tabs>
 
    Without relays named, the official SimpleX servers are used. Name your own with
@@ -44,20 +44,20 @@ import { Tabs, TabItem, Steps } from '@astrojs/starlight/components';
    the saved state.
 
    <Tabs syncKey="lang">
-   <TabItem label="Rust">
-
-   ```rust
-   let community = client.join("zaun://join/…", "Ping bot")?;
-   println!("joined {community}");
-   ```
-
-   </TabItem>
    <TabItem label="JavaScript">
 
    ```js
    if (client.saved.size === 0) {
      await client.join(process.env.ZAUN_INVITE, "Ping bot"); // the link is a secret: never log it
    }
+   ```
+
+   </TabItem>
+   <TabItem label="Rust">
+
+   ```rust
+   let community = client.join("zaun://join/…", "Ping bot")?;
+   println!("joined {community}");
    ```
 
    </TabItem>
@@ -70,6 +70,17 @@ import { Tabs, TabItem, Steps } from '@astrojs/starlight/components';
 3. **Handle events.**
 
    <Tabs syncKey="lang">
+   <TabItem label="JavaScript">
+
+   ```js
+   client.on("ready", (community) => console.log(`ready in ${community.name}`));
+   client.on("messageCreate", async (message) => {
+     if (message.mine) return;
+     if (message.content === "!ping") await message.reply("pong");
+   });
+   ```
+
+   </TabItem>
    <TabItem label="Rust">
 
    ```rust
@@ -86,17 +97,6 @@ import { Tabs, TabItem, Steps } from '@astrojs/starlight/components';
            _ => {}
        }
    }
-   ```
-
-   </TabItem>
-   <TabItem label="JavaScript">
-
-   ```js
-   client.on("ready", (community) => console.log(`ready in ${community.name}`));
-   client.on("messageCreate", async (message) => {
-     if (message.mine) return;
-     if (message.content === "!ping") await message.reply("pong");
-   });
    ```
 
    </TabItem>

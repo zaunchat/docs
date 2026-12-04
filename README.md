@@ -44,7 +44,8 @@ npm run preview
 |---|---|---|---|
 | Rust (HTML) | zaun-client, zaun-bot (`wasm32-wasip2`), zaun-community-protocol | `cargo doc --no-deps` | `public/api/rust/<crate>/`, served as `/api/rust/<crate>/` |
 | Rust (pages) | the same crates | rustdoc JSON (`RUSTC_BOOTSTRAP=1`, or `ZAUN_DOCS_JSON_TOOLCHAIN=nightly`) → `scripts/rustdoc-md.mjs` | one Markdown page per public item in `src/content/docs/reference/rust/<crate>/` |
-| JavaScript | zaun-client `zaun/js/index.d.ts` | TypeDoc + `starlight-typedoc` | `src/content/docs/reference/js/` |
+| TypeScript (bots) | zaun-bot `sdk/js/src/index.ts` (`@zaun/bot`) | TypeDoc + `starlight-typedoc` | `src/content/docs/reference/js/zaun-bot/` |
+| JavaScript (client) | zaun-client `zaun/js/index.d.ts` | TypeDoc + `starlight-typedoc` | `src/content/docs/reference/js/zaun-client/` |
 | Bot WIT | zaun-bot `wit/*.wit` | `scripts/gen-wit.mjs` | `src/content/docs/reference/wit/` |
 
 Generated files are git-ignored. A section that wasn't generated is simply absent from a local

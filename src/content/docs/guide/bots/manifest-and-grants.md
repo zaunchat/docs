@@ -2,13 +2,14 @@
 title: "Manifest, grants and the bot card"
 description: "What a bot asks for in zaun-bot.toml, how grants are decided, and what every member can see."
 sidebar:
-  order: 10
+  order: 14
 ---
 
 ## The manifest
 
 `zbot pack` turns `zaun-bot.toml` into the manifest inside the package. Unknown keys are refused,
-so a typo can't silently drop a request.
+so a typo can't silently drop a request. The manifest is the same whether the bot is written in
+TypeScript or Rust.
 
 ```toml title="zaun-bot.toml"
 app_id = "org.example.weather"     # lowercase reverse-DNS; one install per community
@@ -16,13 +17,15 @@ version = "1.2.0"                  # updates must increase it
 name = "Weather"                   # the bot member's display name, 1-32
 description = "Forecasts on demand."
 permissions = ["VIEW_CHANNEL", "SEND_MESSAGES", "EMBED_LINKS"]
-events = ["message.created"]       # events to receive (default: only interactions)
+events = ["messages"]              # event groups or types to receive (default: only interactions)
 update_url = "https://example.org/weather/"   # optional
 
 [capabilities]
 message_content = false            # read every message (privileged; shown to all members)
 members = false                    # list members
 presence = false                   # online status
+dms = false                        # direct messages with members
+voice = false                      # join voice channels and play audio
 timers = true
 attachments = false                # upload files
 storage_bytes = 1048576            # private storage (≤ 1 GiB)
@@ -48,14 +51,20 @@ granted through a **managed role** that only the bot holds; its bits change only
 | `message_content` | receive the text of messages that don't mention it (privileged) |
 | `members` | list and fetch members beyond those it sees in events |
 | `presence` | receive online-status events |
+| `dms` | open [direct messages](/guide/bots/direct-messages/) with members (the operator may forbid it host-wide: `[bots] allow_dms`) |
+| `voice` | join voice channels and [play audio](/guide/bots/voice-and-music/) (`[bots] allow_voice`); `CONNECT` and `SPEAK` still apply per channel |
 | `timers` | schedule timers |
 | `attachments` | upload files for its messages |
 | `storage_bytes` | the size of its private key-value store |
 | `network` | the internet hosts it may contact over HTTPS |
 
 Without `message_content`, the host blanks the content, embeds and attachments of messages delivered
-to the bot, except messages that mention it, reply to it, or that it wrote. Interactions always
-arrive whole.
+to the bot, except messages that mention it, reply to it, that it wrote, or that are in a direct
+message with it. Interactions always arrive whole.
+
+`events` takes the groups `messages`, `reactions`, `members` (needs `members`), `channels`,
+`roles`, `typing`, `presence` (needs `presence`), `community`, `commands` and `dms` (needs `dms`),
+exact event types, or `*`. Unknown names are refused at install. See [Events](/guide/bots/events/).
 
 ## The bot card
 

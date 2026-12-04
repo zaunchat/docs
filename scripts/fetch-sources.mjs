@@ -50,6 +50,18 @@ if (!existsSync(path.join(pkg, 'zaun_client.d.ts'))) {
     '/** The low-level wasm-bindgen client (see the Rust API). */\nexport class RawClient {}\n/** The SimpleX client the wasm module runs. */\nexport class SimplexClient {}\n',
   );
 }
+// @zaun/bot: its own sources (with the checked-in WIT bindings in src/generated/).
+writeFileSync(
+  '.cache/typedoc-bot.tsconfig.json',
+  `${JSON.stringify(
+    {
+      compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', lib: ['ES2022'], types: [], strict: false, skipLibCheck: true, noEmit: true },
+      include: ['src/zaun-bot/sdk/js/src'],
+    },
+    null,
+    2,
+  )}\n`,
+);
 writeFileSync(
   '.cache/typedoc.tsconfig.json',
   `${JSON.stringify(

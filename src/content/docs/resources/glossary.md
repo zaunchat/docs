@@ -15,7 +15,9 @@ sidebar:
 | **Component** | A button, select, layout block or modal input in a bot's message or form. |
 | **Delegation** | The owner's signed statement that a host serves the community. |
 | **Descriptor** | The owner's signed community profile: name, description, icon, rules. |
+| **Direct message (DM)** | A private channel between one bot and one member, relayed by the host; only those two can see it. |
 | **Ephemeral reply** | A bot's reply only the invoker sees, never stored. |
+| **Event context** | What a bot's event handler acts with: send, reply, react, delete, DM. |
 | **External bot** | A bot that runs outside the host and joins with `zaun-client`. |
 | **Grant** | What a bot is allowed: permission bits (through its managed role) and capabilities. |
 | **Host** | A running `zaun-host`, which serves one or more communities. |
@@ -30,7 +32,10 @@ sidebar:
 | **SFrame** | The media encryption voice uses on top of WebRTC (RFC 9605). |
 | **SimpleX** | The private messaging network Zaun runs over, with no user identifiers. |
 | **SMP / XFTP** | SimpleX's message and file relay protocols. |
+| **Typing mode** | A channel's setting for typing indicators: `named`, `anonymous` (a count, never who) or `off`. |
 | **WIT** | The interface language WebAssembly components are described in; the `zaun:bot` world. |
 | **X-Wing** | The post-quantum hybrid key encapsulation used to share voice keys. |
 | **`.zbot`** | A signed bot package: manifest plus WebAssembly component. |
 | **`zbot`** | The command-line tool that builds, packs and inspects bots. |
+| **`@zaun/bot`** | The TypeScript SDK for hosted bots. |
+| **`zaun-bot` (crate)** | The Rust SDK for hosted bots. |

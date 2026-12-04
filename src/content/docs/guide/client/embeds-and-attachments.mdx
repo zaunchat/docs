@@ -13,6 +13,23 @@ Embeds have a title, description, link, colour, timestamp, author, footer, up to
 25 fields, an image and a thumbnail. Up to 10 per message.
 
 <Tabs syncKey="lang">
+<TabItem label="JavaScript">
+
+```js
+import { EmbedBuilder } from "zaun-client";
+
+const embed = new EmbedBuilder()
+  .setTitle("Release 1.2")
+  .setURL("https://example.com/releases/1.2")
+  .setDescription("What changed")
+  .setColor(0x5865f2)
+  .addFields({ name: "Fixes", value: "12", inline: true }, { name: "Features", value: "3", inline: true })
+  .setImage({ name: "screenshot.png", data: bytes })
+  .setFooter({ text: "zaun" });
+await channel.send({ embeds: [embed] });
+```
+
+</TabItem>
 <TabItem label="Rust">
 
 ```rust
@@ -31,23 +48,6 @@ channel.send(MessageOptions::new().embed(embed))?;
 ```
 
 </TabItem>
-<TabItem label="JavaScript">
-
-```js
-import { EmbedBuilder } from "zaun-client";
-
-const embed = new EmbedBuilder()
-  .setTitle("Release 1.2")
-  .setURL("https://example.com/releases/1.2")
-  .setDescription("What changed")
-  .setColor(0x5865f2)
-  .addFields({ name: "Fixes", value: "12", inline: true }, { name: "Features", value: "3", inline: true })
-  .setImage({ name: "screenshot.png", data: bytes })
-  .setFooter({ text: "zaun" });
-await channel.send({ embeds: [embed] });
-```
-
-</TabItem>
 </Tabs>
 
 :::caution[Pictures are files, never URLs]
@@ -59,16 +59,6 @@ that server the reader's IP address. Links (`url`) must be `https://` and open o
 ## Attachments
 
 <Tabs syncKey="lang">
-<TabItem label="Rust">
-
-```rust
-channel.send_files("my cat", &["cat.png"])?;
-
-// on the other side, from an Event::MessageCreate
-let saved = message.attachments()[0].download("./downloads")?;
-```
-
-</TabItem>
 <TabItem label="JavaScript">
 
 ```js
@@ -76,6 +66,16 @@ await channel.send({ content: "my cat", files: [{ name: "cat.png", data: bytes }
 
 // on the other side
 const bytes = await message.attachments.first().download();
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+channel.send_files("my cat", &["cat.png"])?;
+
+// on the other side, from an Event::MessageCreate
+let saved = message.attachments()[0].download("./downloads")?;
 ```
 
 </TabItem>

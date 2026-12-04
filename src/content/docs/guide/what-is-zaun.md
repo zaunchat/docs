@@ -41,7 +41,9 @@ invites, moderation, voice and bots**, but without accounts and without a compan
 - Moderation: probation for newcomers, kicks, bans, timeouts, suspensions, reports, an audit
   log, and an emergency lockdown.
 - Rate limits that never rely on IP addresses.
-- Rich embeds, and for bots: slash commands, buttons, selects and modals.
+- Rich embeds, and for bots: slash commands, buttons, selects and modals, events, direct messages
+  and music in voice channels.
+- Typing indicators per channel: with names, anonymous, or off.
 
 ## The one trade-off to know
 

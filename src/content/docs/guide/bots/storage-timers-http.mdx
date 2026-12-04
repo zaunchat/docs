@@ -2,8 +2,10 @@
 title: "Storage, timers and HTTP"
 description: "A bot's private key-value storage, timers, and HTTPS requests to granted hosts."
 sidebar:
-  order: 9
+  order: 13
 ---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 These are host services. Each needs a capability in the [manifest](/guide/bots/manifest-and-grants/)
 that the owner granted; without it the call fails with `NOT_GRANTED`.
@@ -12,6 +14,19 @@ that the owner granted; without it the call fails with `NOT_GRANTED`.
 
 A private key-value store per bot, kept on the host in its own database (never the community's) and
 limited to the granted bytes.
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+bot.storage.setJSON('counter', 42);
+const n = bot.storage.getJSON<number>('counter');   // number | null
+const keys = bot.storage.keys('user:', { limit: 100 });
+bot.storage.delete('counter');
+```
+
+</TabItem>
+<TabItem label="Rust">
 
 ```rust
 use zaun_bot::storage;
@@ -22,10 +37,28 @@ let keys = storage::list_keys("user:", None, 100)?;
 storage::delete("counter")?;
 ```
 
+</TabItem>
+</Tabs>
+
 `QUOTA_EXCEEDED` means the grant is used up. Data survives restarts and updates, moves with the
 community's export, and is deleted when the bot is removed.
 
 ## Timers (`timers`)
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+const id = bot.timers.after(60_000, 'reminder:42');  // once, in 60 s
+const tick = bot.timers.every(3_600_000, 'hourly');  // repeating, at least every second
+bot.timers.cancel(id);
+bot.on('timer', ({ id, tag }) => bot.log.info('timer', id, tag));
+```
+
+`setTimeout` and `setInterval` never fire in a bot: nothing runs between calls. Use these timers.
+
+</TabItem>
+<TabItem label="Rust">
 
 ```rust
 use zaun_bot::timers;
@@ -35,10 +68,28 @@ let tick = timers::every(3_600_000, "hourly")?;  // repeating, at least every se
 timers::cancel(id);
 ```
 
-`Bot::on_timer(id, tag)` runs when one fires. Timers don't survive a restart: store what matters and
-arm timers again in `commands()`, which runs at every start.
+`Bot::on_timer(id, tag)` runs when one fires.
+
+</TabItem>
+</Tabs>
+
+Timers don't survive a restart: store what matters and arm timers again when the bot starts (in
+`init`/`ready` in TypeScript, in `commands()` in Rust).
 
 ## HTTP (`network`)
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+const res = bot.http.fetch('https://api.open-meteo.com/v1/forecast?latitude=30&longitude=31', { timeoutMs: 5_000 });
+const forecast = res.json<{ current?: unknown }>();   // HttpError (kind 'not-granted', …) when refused
+```
+
+There is no global `fetch` in a bot; this is the only way out.
+
+</TabItem>
+<TabItem label="Rust">
 
 ```rust
 use zaun_bot::http::{fetch, Request};
@@ -52,6 +103,9 @@ let res = fetch(&Request {
 })?;
 ```
 
+</TabItem>
+</Tabs>
+
 - Only `https://` URLs, to hosts in both the bot's grant and the operator's ceiling.
 - The host resolves the name and **refuses loopback, private, link-local and reserved addresses**, so
   a bot can't reach the host's own network.
@@ -60,7 +114,7 @@ let res = fetch(&Request {
 - Responses are limited in size (4 MiB) and time.
 - Bots have no sockets: this is the only way out.
 
-:::note[State in fields can vanish]
+:::note[State can vanish]
 A bot instance may restart at any time (an update, a crash, a host restart). Keep anything that must
-survive in storage, not in your struct's fields.
+survive in storage, not in variables or struct fields.
 :::

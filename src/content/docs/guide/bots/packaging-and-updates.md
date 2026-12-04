@@ -2,7 +2,7 @@
 title: "Packaging, signing and updates"
 description: "The .zbot package format, publisher signatures, and how hosts accept updates."
 sidebar:
-  order: 11
+  order: 15
 ---
 
 ## The `.zbot` package
@@ -30,7 +30,7 @@ binds everything else to it:
 
 The signature (3 374 bytes) is the publisher key's composite signature over the header. A host
 verifies it and both hashes before reading the manifest or compiling anything. Limits: header ≤ 4 KiB,
-manifest ≤ 64 KiB, component ≤ 64 MiB.
+manifest ≤ 64 KiB, component ≤ 64 MiB (a TypeScript bot is about 24 MB, a Rust one a few hundred KB).
 
 ## Signing
 

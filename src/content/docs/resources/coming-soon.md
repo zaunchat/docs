@@ -8,27 +8,21 @@ sidebar:
 These are in progress on branches or planned. They are **not** on the `main` branches these docs
 describe, and details may change.
 
+## Status and activities
+
+- **Statuses**: online, idle, do not disturb and invisible, for members and bots.
+- **Activities**: "Playing …", "Listening to …", "Watching …", "Competing in …", "Streaming …" (with
+  an `https` link), and a custom status with an emoji, set by members and by bots.
+- **Custom status text** kept by the host, with an optional "clear after".
+
 ## Bots
 
-- **More bot events**: typed handlers for message, reaction, member, channel and role events, typing
-  and presence, and a ready event.
-- **Direct messages between bots and members**: private, host-relayed conversations a bot or a member
-  can open, which members can turn off.
-- **Music in voice channels for hosted bots**: join a voice channel and play audio from a stream or a
-  granted HTTPS URL, end-to-end encrypted like every participant's.
 - **Package signing in `zbot`**: `zbot keygen` and `zbot sign` with post-quantum publisher keys.
-- **TypeScript SDK** for hosted bots (then Go and Python, experimental).
+- **More SDK languages**: Go and Python, experimental.
+- **Voice volume and more audio formats** (MP3, FLAC): both need an Opus encoder in the host.
 - **Host-side niceties**: `zaun-host bot logs`, automatic update checks, installing from a URL.
-
-## Clients
-
-- **Typed bot APIs in `zaun-client`**: invoke commands, click components, submit modals, receive
-  ephemeral replies; and the bot side for external bots (register commands, answer interactions).
-- **Direct messages** in `zaun-client` and the web app.
 
 ## Communities
 
-- **Anonymous typing indicators**: a per-channel setting that shows "someone is typing" without names,
-  or turns typing indicators off.
 - **End-to-end encrypted channels** between members, with a post-quantum group protocol.
-- **Packages on crates.io and npm.**
+- **Packages on crates.io and npm** (`zaun-bot`, `@zaun/bot`, `zaun-client`).

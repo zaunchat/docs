@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { unified } from '@astrojs/markdown-remark';
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
-import starlightTypeDoc, { typeDocSidebarGroup } from 'starlight-typedoc';
+import { createStarlightTypeDocPlugin } from 'starlight-typedoc';
 
 import remarkBase from './src/plugins/remark-base.mjs';
 
@@ -14,33 +14,65 @@ import remarkBase from './src/plugins/remark-base.mjs';
 const site = process.env.DOCS_SITE ?? 'https://zaunchat.github.io';
 const base = (process.env.DOCS_BASE ?? '/docs').replace(/\/$/, '') || '/';
 
-// zaun-client's TypeScript types, fetched by `npm run gen:fetch` (CI always fetches).
-const jsEntry = '.cache/src/zaun-client/zaun/js/index.d.ts';
-const hasJs = existsSync(jsEntry);
+// zaun-client's TypeScript types and the @zaun/bot SDK's sources, fetched by `npm run gen:fetch`
+// (CI always fetches). Each gets its own generated section under reference/js/.
+const clientEntry = '.cache/src/zaun-client/zaun/js/index.d.ts';
+const botEntry = '.cache/src/zaun-bot/sdk/js/src/index.ts';
+const hasClient = existsSync(clientEntry);
+const hasBot = existsSync(botEntry);
 
 // Generated Rust crate overviews present in this build (`npm run gen:rust`).
 const rustCrates = ['zaun-client', 'zaun-bot', 'zaun-community-protocol'].filter((c) =>
   existsSync(`src/content/docs/reference/rust/${c}/index.md`),
 );
 
-const plugins = hasJs
-  ? [
-      starlightTypeDoc({
-        entryPoints: [jsEntry],
-        tsconfig: '.cache/typedoc.tsconfig.json',
-        output: 'reference/js',
-        sidebar: { label: 'JavaScript API', collapsed: true },
-        typeDoc: {
-          excludeExternals: true,
-          excludePrivate: true,
-          skipErrorChecking: true,
-          basePath: '.cache/src/zaun-client',
-          gitRevision: process.env.ZAUN_CLIENT_REF || 'main',
-          sourceLinkTemplate: 'https://github.com/zaunchat/zaun-client/blob/{gitRevision}/{path}#L{line}',
-        },
-      }),
-    ]
-  : [];
+const [clientTypeDoc, clientSidebar] = createStarlightTypeDocPlugin();
+const [botTypeDoc, botSidebar] = createStarlightTypeDocPlugin();
+const typeDocCommon = {
+  excludeExternals: true,
+  excludePrivate: true,
+  skipErrorChecking: true,
+  // Describe Zaun on its own terms (see scripts/typedoc-neutral.mjs).
+  plugin: ['./scripts/typedoc-neutral.mjs'],
+};
+
+const plugins = [
+  ...(hasBot
+    ? [
+        botTypeDoc({
+          entryPoints: [botEntry],
+          tsconfig: '.cache/typedoc-bot.tsconfig.json',
+          output: 'reference/js/zaun-bot',
+          sidebar: { label: '@zaun/bot (TypeScript bots)', collapsed: true },
+          typeDoc: {
+            ...typeDocCommon,
+            basePath: '.cache/src/zaun-bot',
+            // The WIT bindings' module declarations (`zaun:bot/...`) are an implementation detail;
+            // the SDK's own types document them.
+            exclude: ['**/src/generated/**'],
+            gitRevision: process.env.ZAUN_BOT_REF || 'main',
+            sourceLinkTemplate: 'https://github.com/zaunchat/zaun-bot/blob/{gitRevision}/{path}#L{line}',
+          },
+        }),
+      ]
+    : []),
+  ...(hasClient
+    ? [
+        clientTypeDoc({
+          entryPoints: [clientEntry],
+          tsconfig: '.cache/typedoc.tsconfig.json',
+          output: 'reference/js/zaun-client',
+          sidebar: { label: 'zaun-client (JavaScript)', collapsed: true },
+          typeDoc: {
+            ...typeDocCommon,
+            basePath: '.cache/src/zaun-client',
+            gitRevision: process.env.ZAUN_CLIENT_REF || 'main',
+            sourceLinkTemplate: 'https://github.com/zaunchat/zaun-client/blob/{gitRevision}/{path}#L{line}',
+          },
+        }),
+      ]
+    : []),
+];
 
 export default defineConfig({
   site,
@@ -80,6 +112,10 @@ export default defineConfig({
             'reference/zaun-host-cli',
             'reference/configuration',
             'reference/limits',
+            'reference/typescript-bots',
+            ...(hasBot ? [botSidebar] : []),
+            'reference/javascript',
+            ...(hasClient ? [clientSidebar] : []),
             {
               label: 'Rust API',
               collapsed: true,
@@ -87,8 +123,6 @@ export default defineConfig({
               // in every page's sidebar would bloat the site). Search finds the items too.
               items: ['reference/rust', ...rustCrates.map((c) => `reference/rust/${c}`)],
             },
-            'reference/javascript',
-            ...(hasJs ? [typeDocSidebarGroup] : []),
             { label: 'Bot WIT interface', collapsed: true, items: [{ autogenerate: { directory: 'reference/wit' } }] },
           ],
         },

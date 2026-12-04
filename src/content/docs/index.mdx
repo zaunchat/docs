@@ -33,11 +33,13 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 		same object-oriented API runs in Rust, browsers, Node.js and Bun.
 	</Card>
 	<Card title="Write a bot" icon="rocket">
-		A Zaun bot is a small WebAssembly package that runs **inside your own host**, sandboxed, with
+		A Zaun bot is a small WebAssembly package, written in **TypeScript or Rust**, that runs
+		**inside your own host**, sandboxed, with
 		slash commands, buttons, selects and modals.
 	</Card>
 	<Card title="Read the reference" icon="open-book">
-		Generated API reference for the Rust crates, the JavaScript package and the bot interface,
+		Generated API reference for the TypeScript bot SDK, the JavaScript client, the Rust crates and
+		the bot interface,
 		plus the `zaun-host` command line and configuration.
 	</Card>
 </CardGrid>
@@ -54,7 +56,7 @@ In Zaun, a bot is a package the person running the host installs, and it runs in
 
 <CardGrid>
 	<LinkCard title="Why bots run in the host" href="/guide/bots/why-bots-in-the-host/" description="The idea, and what it gives you." />
-	<LinkCard title="Bot quick start" href="/guide/bots/quickstart/" description="A /ping bot in five minutes." />
+	<LinkCard title="Bot quick start" href="/guide/bots/quickstart/" description="A /ping bot in five minutes, in TypeScript or Rust." />
 </CardGrid>
 
 ## For AI assistants and agents

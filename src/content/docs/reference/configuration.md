@@ -57,4 +57,6 @@ Every value is a ceiling: owners can grant less, never more.
 | `cpu_ms_per_call` | `500` | per handler call, 10–60 000 |
 | `max_storage_mb` | `64` | per bot, 1–1024 |
 | `allow_update_checks` | `false` | let the host fetch bots' `update_url` (planned) |
+| `allow_voice` | `true` | whether any bot may be granted `voice` (join voice channels and play audio) |
+| `allow_dms` | `true` | whether any bot may be granted `dms` (direct messages with members) |
 | `http_proxy` | — | `socks5h://…` or `http://…`, no credentials: route bots' requests through it |

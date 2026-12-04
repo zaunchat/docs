@@ -42,20 +42,6 @@ Rust or Node.js 22+ for the small script that creates the community.
    identity) is saved in the client's directory: back it up.
 
    <Tabs syncKey="lang">
-   <TabItem label="Rust">
-
-   ```rust
-   use zaun_client::Client;
-   use zaun_client::protocol::{b64, keys::PublicKey};
-
-   let client = Client::builder("./owner").name("Me").key("a store passphrase").start()?;
-   let host_key = PublicKey::from_bytes(&b64::decode("<public key from zaun-host id>")?)?;
-   let community = client.create_community("<address>", host_key, "My community", "Me")?;
-   let invite = community.create_invite(10, None)?; // 10 uses, no expiry
-   println!("{invite}");
-   ```
-
-   </TabItem>
    <TabItem label="JavaScript">
 
    ```js
@@ -69,6 +55,20 @@ Rust or Node.js 22+ for the small script that creates the community.
      displayName: "Me",
    });
    console.log(await community.createInvite({ maxUses: 10 }));
+   ```
+
+   </TabItem>
+   <TabItem label="Rust">
+
+   ```rust
+   use zaun_client::Client;
+   use zaun_client::protocol::{b64, keys::PublicKey};
+
+   let client = Client::builder("./owner").name("Me").key("a store passphrase").start()?;
+   let host_key = PublicKey::from_bytes(&b64::decode("<public key from zaun-host id>")?)?;
+   let community = client.create_community("<address>", host_key, "My community", "Me")?;
+   let invite = community.create_invite(10, None)?; // 10 uses, no expiry
+   println!("{invite}");
    ```
 
    </TabItem>

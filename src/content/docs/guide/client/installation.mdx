@@ -12,17 +12,6 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 on crates.io or npm yet; you use it from Git.
 
 <Tabs syncKey="lang">
-<TabItem label="Rust">
-
-```toml title="Cargo.toml"
-[dependencies]
-zaun-client = { git = "https://github.com/zaunchat/zaun-client" }
-```
-
-The crate needs Rust 1.95 or newer. Native builds link `aws-lc` (for voice's DTLS
-certificates), so a C compiler must be available.
-
-</TabItem>
 <TabItem label="JavaScript">
 
 The JavaScript package is the same Rust code compiled to WebAssembly, so you build it once:
@@ -45,6 +34,17 @@ import { Client, EmbedBuilder } from "zaun-client";
 ```
 
 Node.js and Bun need `werift` for voice (`npm install werift@0.27`).
+
+</TabItem>
+<TabItem label="Rust">
+
+```toml title="Cargo.toml"
+[dependencies]
+zaun-client = { git = "https://github.com/zaunchat/zaun-client" }
+```
+
+The crate needs Rust 1.95 or newer. Native builds link `aws-lc` (for voice's DTLS
+certificates), so a C compiler must be available.
 
 </TabItem>
 </Tabs>

@@ -2,10 +2,37 @@
 title: "Embeds"
 description: "Rich embed cards in bot messages, their limits, and the rules for pictures and links."
 sidebar:
-  order: 8
+  order: 9
 ---
 
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
 Embeds are rich cards attached to a message:
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+import { EmbedBuilder } from '@zaun/bot';
+
+interaction.reply({
+  embeds: [
+    new EmbedBuilder()
+      .setTitle('Build #412 passed')
+      .setURL('https://ci.example.org/412')
+      .setDescription('All 1 204 tests green.')
+      .setColor(0x2ecc71)
+      .addFields(
+        { name: 'Duration', value: '6 min', inline: true },
+        { name: 'Commit', value: '`995900c`', inline: true },
+      )
+      .setFooter({ text: 'CI bot' }),
+  ],
+});
+```
+
+</TabItem>
+<TabItem label="Rust">
 
 ```rust
 let _ = ctx.reply(
@@ -20,6 +47,9 @@ let _ = ctx.reply(
 );
 ```
 
+</TabItem>
+</Tabs>
+
 | Field | Limit |
 |---|---|
 | title | ≤ 256 |
@@ -31,7 +61,8 @@ let _ = ctx.reply(
 ## Rules
 
 - **Pictures** (image, thumbnail, author and footer icons) are **attachments of the same message**,
-  uploaded with `zaun_bot::messages::upload` (needs the `attachments` capability), never URLs.
+  never URLs. Upload them first (needs the `attachments` capability): `bot.messages.upload(..)` in
+  TypeScript, `zaun_bot::messages::upload` in Rust; then `setImage(attachmentId)`.
 - **Links** are `https://` only, with no user name or password, and open only when clicked.
 - An embed must show something: a title, description, author, footer, picture or field.
 - Embeds need the `EMBED_LINKS` permission.

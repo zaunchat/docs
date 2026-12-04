@@ -10,7 +10,7 @@ generated from the code repositories. Read `README.md` first.
 | `src/content/docs/guide/` | the guide: concepts, host, client, bots (hand-written) |
 | `src/content/docs/examples/` | complete examples; bot examples are copied from zaun-bot's `examples/` |
 | `src/content/docs/reference/*.md(x)` | hand-written reference landing pages, CLI, configuration, limits |
-| `src/content/docs/reference/{rust/*/,js/,wit/*}` | **generated; never edit** (git-ignored) |
+| `src/content/docs/reference/{rust/*/,js/zaun-bot/,js/zaun-client/,wit/*}` | **generated; never edit** (git-ignored) |
 | `src/content/docs/resources/` | FAQ, glossary, coming soon, AI usage |
 | `src/pages/` | machine-readable endpoints: `[...slug].md`, `llms.txt`, `llms-full.txt`, `api/index.json`, `robots.txt` |
 | `src/lib/markdown.ts` | turns MDX components into plain Markdown for the `.md` and llms outputs |
@@ -39,8 +39,12 @@ A change is done when `npm run build` passes (0 broken links).
 - **Don't name or compare with other chat platforms.** Describe Zaun on its own terms. The only page
   that mentions porting from elsewhere is `guide/bots/porting-a-bot.md`, and it stays neutral.
 - **Links** are root-relative without the base (`/guide/host/first-run/`), with a trailing slash.
-- **Rust and JavaScript** side by side: `<Tabs syncKey="lang">` with `<TabItem label="Rust">` and
-  `<TabItem label="JavaScript">`. Only use Starlight components that `src/lib/markdown.ts`
+- **Language tabs, TypeScript/JavaScript first.** Code in more than one language goes in
+  `<Tabs syncKey="lang">`. Bot pages: `<TabItem label="TypeScript">` (`@zaun/bot`) **first**, then
+  `<TabItem label="Rust">` (the `zaun-bot` crate); TypeScript is the default and every bot sample
+  has both. Client pages: `<TabItem label="JavaScript">` first, then `<TabItem label="Rust">`.
+  Both variants must be complete (the HTML holds all tabs; the `.md` copies list them in order).
+  Bot examples in `examples/` are generated from zaun-bot's `examples/ts/*` and `examples/rust/*`. Only use Starlight components that `src/lib/markdown.ts`
   converts (Tabs, TabItem, Steps, Aside or `:::note`, Card, CardGrid, LinkCard, LinkButton,
   FileTree, Badge), so the Markdown versions stay complete.
 - **Frontmatter:** `title` and `description` (quoted), and `sidebar.order` to place the page.

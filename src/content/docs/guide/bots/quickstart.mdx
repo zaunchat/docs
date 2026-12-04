@@ -1,15 +1,37 @@
 ---
 title: "Bot quick start"
-description: "Write, build, pack and install a /ping bot with the Rust SDK and zbot."
+description: "Write, build, pack and install a /ping bot with zbot, in TypeScript (the default) or Rust."
 sidebar:
   order: 2
 ---
 
-import { Steps, FileTree } from '@astrojs/starlight/components';
+import { Steps, FileTree, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+A Zaun bot is a WebAssembly component that runs inside the community's own host. You can write it
+in **TypeScript** with `@zaun/bot` or in **Rust** with the `zaun-bot` crate: both build to the same
+kind of package and use the same host features. This guide shows TypeScript first; pick the Rust
+tab to follow along in Rust. [TypeScript or Rust?](/guide/bots/typescript-or-rust/) compares them.
 
 <Steps>
 
 1. **Install the tools.**
+
+   <Tabs syncKey="lang">
+   <TabItem label="TypeScript">
+
+   You need Node.js 22 or newer with npm, and `zbot`:
+
+   ```sh
+   cargo install --git https://github.com/zaunchat/zaun-bot zbot
+   ```
+
+   Or download `zbot` for Linux, macOS or Windows from the
+   [zaun-bot releases](https://github.com/zaunchat/zaun-bot/releases). esbuild and jco (which
+   turn your TypeScript into a component) are installed into the project by `npm install`, so
+   `zbot` never downloads anything itself.
+
+   </TabItem>
+   <TabItem label="Rust">
 
    ```sh
    rustup target add wasm32-wasip2
@@ -19,7 +41,30 @@ import { Steps, FileTree } from '@astrojs/starlight/components';
    Or download `zbot` for Linux, macOS or Windows from the
    [zaun-bot releases](https://github.com/zaunchat/zaun-bot/releases).
 
+   </TabItem>
+   </Tabs>
+
 2. **Create a bot.**
+
+   <Tabs syncKey="lang">
+   <TabItem label="TypeScript">
+
+   ```sh
+   zbot new ping --lang ts && cd ping
+   npm install
+   ```
+
+   <FileTree>
+   - ping/
+     - package.json depends on @zaun/bot
+     - tsconfig.json
+     - zaun-bot.toml the manifest: what the bot asks for
+     - src/
+       - index.ts a /ping bot
+   </FileTree>
+
+   </TabItem>
+   <TabItem label="Rust">
 
    ```sh
    zbot new ping && cd ping
@@ -33,8 +78,37 @@ import { Steps, FileTree } from '@astrojs/starlight/components';
        - lib.rs a /ping bot
    </FileTree>
 
-3. **Write the bot.** A bot is a type implementing `Bot`, exported once with `export_bot!`. Every
-   handler has a no-op default; implement the ones you need.
+   </TabItem>
+   </Tabs>
+
+3. **Write the bot.**
+
+   <Tabs syncKey="lang">
+   <TabItem label="TypeScript">
+
+   A bot is a `Bot` object: register commands with `bot.command(builder, handler)`, then export
+   the functions the host calls, once, at the end of the entry file.
+
+   ```ts title="src/index.ts"
+   import { Bot, SlashCommandBuilder } from '@zaun/bot';
+
+   const bot = new Bot();
+
+   bot.command(
+     new SlashCommandBuilder().setName('ping').setDescription('Check that the bot is alive'),
+     (interaction) => {
+       interaction.reply('pong 🏓');
+     },
+   );
+
+   export const { init, onEvent, onInteraction, onAutocomplete, onTimer, onVoiceEvent } = bot.exports();
+   ```
+
+   </TabItem>
+   <TabItem label="Rust">
+
+   A bot is a type implementing `Bot`, exported once with `export_bot!`. Every handler has a no-op
+   default; implement the ones you need.
 
    ```rust title="src/lib.rs"
    use zaun_bot::prelude::*;
@@ -57,8 +131,11 @@ import { Steps, FileTree } from '@astrojs/starlight/components';
    export_bot!(Ping);
    ```
 
+   </TabItem>
+   </Tabs>
+
 4. **Say what it needs** in the manifest. Ask for the least you can: owners see every request in
-   plain words before they install.
+   plain words before they install. The manifest is the same for both languages.
 
    ```toml title="zaun-bot.toml"
    app_id = "org.example.ping"
@@ -73,11 +150,26 @@ import { Steps, FileTree } from '@astrojs/starlight/components';
 
 5. **Build, pack and inspect.**
 
+   <Tabs syncKey="lang">
+   <TabItem label="TypeScript">
+
+   ```sh
+   zbot build                  # esbuild src/index.ts → jco componentize → target/bot.wasm
+   zbot pack --unsigned        # org.example.ping-0.1.0.zbot
+   zbot inspect *.zbot         # what it is and what it asks for, in plain words
+   ```
+
+   </TabItem>
+   <TabItem label="Rust">
+
    ```sh
    zbot build                  # cargo build --release --target wasm32-wasip2
    zbot pack --unsigned        # org.example.ping-0.1.0.zbot
    zbot inspect *.zbot         # what it is and what it asks for, in plain words
    ```
+
+   </TabItem>
+   </Tabs>
 
 6. **Install it on a host.** For a development package, the host needs `allow_unsigned = true` in
    its `[bots]` configuration.
@@ -92,13 +184,22 @@ import { Steps, FileTree } from '@astrojs/starlight/components';
 </Steps>
 
 :::caution[Answer within 3 seconds]
-Every interaction must be answered within 3 seconds: with a reply, a modal, an update, or
-`ctx.defer(..)` followed later by `ctx.edit_original(..)`. The host defers for you at 2.5 s if a
-handler is still running, but one handler runs at a time per bot, so slow handlers hold up others.
+Every interaction must be answered within 3 seconds: with a reply, a modal, an update, or a
+deferral followed later by an edit (`interaction.deferReply()` then `interaction.editReply(..)` in
+TypeScript, `ctx.defer(..)` then `ctx.edit_original(..)` in Rust). The host defers for you at
+2.5 s if a handler is still running, but one handler runs at a time per bot, so slow handlers hold
+up the others.
 :::
+
+<Aside type="tip" title="TypeScript notes">
+`setTimeout` and `setInterval` never fire between calls: use `bot.timers` and listen to
+`timer`. There is no `fetch`; use `bot.http.fetch(..)`. An autocomplete handler must call
+`interaction.respond(..)` before its first `await`.
+</Aside>
 
 ## Next
 
 - [Slash commands](/guide/bots/slash-commands/) and [options](/guide/bots/options-and-autocomplete/)
 - [Interactions and responses](/guide/bots/interactions/)
+- [Events](/guide/bots/events/), [direct messages](/guide/bots/direct-messages/) and [voice](/guide/bots/voice-and-music/)
 - More complete [examples](/examples/)

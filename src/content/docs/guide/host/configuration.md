@@ -68,10 +68,14 @@ max_memory_mb = 64
 cpu_ms_per_call = 500
 max_storage_mb = 64
 allow_update_checks = false
+allow_voice = true          # bots may be granted voice: join voice channels and play audio
+allow_dms = true            # bots may be granted direct messages with members
 # http_proxy = "socks5h://127.0.0.1:9050"   # send bots' requests through Tor
 ```
 
 Every value is a **ceiling**: a community owner can grant a bot less, never more. A bot's internet
 requests leave from the host, so they reveal the host's IP address to the server it contacts; keep
-`allow_network = false` unless you need it, or route requests through a proxy. See
+`allow_network = false` unless you need it, or route requests through a proxy. A bot in voice
+streams through the host's own media relay; set `allow_voice = false` to keep bots out of voice
+channels, and `allow_dms = false` to stop any bot from messaging members privately. See
 [Installing bots on a host](/guide/bots/installing/).

@@ -1,5 +1,5 @@
 ---
-title: "JavaScript API"
+title: "JavaScript client API (zaun-client)"
 description: "zaun-client's JavaScript/TypeScript package for browsers, Node.js and Bun; generated from its type definitions."
 sidebar:
   order: 5
@@ -7,7 +7,8 @@ sidebar:
 
 `zaun-client`'s JavaScript package is the Rust client compiled to WebAssembly, with a JavaScript API
 on top. Its TypeScript definitions (`zaun/js/index.d.ts`) are the source of this reference, generated
-with TypeDoc on every deploy: see **JavaScript API** in the sidebar.
+with TypeDoc on every deploy: see **zaun-client (JavaScript)** in the sidebar, or start at the
+[package overview](/reference/js/zaun-client/readme/).
 
 ## The main classes
 
@@ -20,11 +21,14 @@ with TypeDoc on every deploy: see **JavaScript API** in the sidebar.
 | `Member` | `kick`, `ban`, `timeout`, `roles.add`/`remove`, `permissions(channel)`, `fingerprint` |
 | `Role`, `Attachment`, `Embed`, `EmbedBuilder`, `Permissions`, `Collection` | as named |
 | `VoiceConnection` | `setTrack` (browsers), `sendAudio` and `play` (Node.js, Bun), `mute`, `deafen`, `disconnect` |
+| Bots | `community.commands`, `bots`, `installBot` (owners); `channel.invokeCommand`, `message.click`, `channel.submitModal`; as an external bot `community.setCommands` and the `Interaction` object |
+| Direct messages | `member.dm()`, `member.send(..)`, `community.dms`, `channel.isDM`, `channel.closeDm()`, `community.setDmsFromBots(..)` |
+| Typing | `channel.startTyping()`, `channel.typing`, `channel.typingMode`, `channel.setTypingMode(..)` |
 
 Ids are base64url strings; data objects use the protocol's snake_case names. See the guide's
 [Building a client](/guide/client/installation/) pages for usage.
 
 :::note
-If **JavaScript API** is missing from the sidebar, this build ran without the fetched sources (a local
+If **zaun-client (JavaScript)** is missing from the sidebar, this build ran without the fetched sources (a local
 preview). Run `npm run gen:fetch` and build again.
 :::

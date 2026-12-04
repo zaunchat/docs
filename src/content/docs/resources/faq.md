@@ -51,8 +51,9 @@ private addresses. By default, no.
 
 ### Which languages can I write a hosted bot in?
 
-Rust today. A TypeScript SDK is next; Go and Python are planned as experimental. See
-[Coming soon](/resources/coming-soon/).
+TypeScript, with `@zaun/bot`, or Rust, with the `zaun-bot` crate. Both build the same kind of
+package and can do the same things; see [TypeScript or Rust?](/guide/bots/typescript-or-rust/). Go
+and Python are planned as experimental ([Coming soon](/resources/coming-soon/)).
 
 ### Is Zaun audited?
 

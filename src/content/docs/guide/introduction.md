@@ -11,7 +11,7 @@ Welcome! These docs cover the three parts of Zaun you can build with:
 |---|---|---|
 | [`zaun-host`](https://github.com/zaunchat/zaun-community) | The program that runs a community: channels, roles, permissions, history, voice signalling, bots. | Rust (one binary or a Docker image) |
 | [`zaun-client`](https://github.com/zaunchat/zaun-client) | The library apps and bots use to talk to a host. | Rust, and JavaScript/WebAssembly for browsers, Node.js and Bun |
-| [`zaun-bot`](https://github.com/zaunchat/zaun-bot) | SDKs for bots that run *inside* a host as sandboxed WebAssembly. | Rust today; TypeScript planned |
+| [`zaun-bot`](https://github.com/zaunchat/zaun-bot) | SDKs for bots that run *inside* a host as sandboxed WebAssembly. | TypeScript and Rust |
 
 ## How these docs are organised
 
@@ -26,8 +26,9 @@ Welcome! These docs cover the three parts of Zaun you can build with:
 
 - **For a host:** basic command-line use. Docker makes it easiest; building from source needs Rust.
 - **For a client or an external bot:** Rust, or JavaScript (async/await, `npm`).
-- **For a hosted bot:** Rust (the TypeScript SDK is [coming](/resources/coming-soon/)). If you
-  have written an interactions-based bot elsewhere, read [Porting an existing bot](/guide/bots/porting-a-bot/).
+- **For a hosted bot:** TypeScript (`@zaun/bot`, the default in these docs) or Rust. See
+  [TypeScript or Rust?](/guide/bots/typescript-or-rust/). If you have written an interactions-based
+  bot elsewhere, read [Porting an existing bot](/guide/bots/porting-a-bot/).
 
 :::tip[Status]
 Zaun is in alpha. APIs may change before 1.0, nothing is published to crates.io or npm yet (you

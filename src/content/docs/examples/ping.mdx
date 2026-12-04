@@ -1,0 +1,126 @@
+---
+title: "Ping (hosted bot)"
+description: "The smallest hosted bot: /ping answers pong."
+sidebar:
+  order: 1
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+The smallest bot there is: one slash command, one reply. It asks only for `VIEW_CHANNEL` and `SEND_MESSAGES`, with no message content, no network and no storage.
+
+Source in zaun-bot: [`examples/ts/ping`](https://github.com/zaunchat/zaun-bot/tree/main/examples/ts/ping) (TypeScript) and [`examples/rust/ping`](https://github.com/zaunchat/zaun-bot/tree/main/examples/rust/ping) (Rust).
+
+## The code
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts title="src/index.ts"
+// `/ping` → "pong", in TypeScript.
+import { Bot, SlashCommandBuilder } from '@zaun/bot';
+
+const bot = new Bot();
+
+bot.command(
+  new SlashCommandBuilder().setName('ping').setDescription('Check that the bot is alive'),
+  (interaction) => {
+    interaction.reply('pong 🏓');
+  },
+);
+
+export const { init, onEvent, onInteraction, onAutocomplete, onTimer, onVoiceEvent } = bot.exports();
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust title="src/lib.rs"
+//! `/ping` → "pong", with the round trip the bot saw.
+
+use zaun_bot::prelude::*;
+
+#[derive(Default)]
+struct Ping;
+
+impl Bot for Ping {
+    fn commands(&mut self, _: &Config) -> Vec<ApplicationCommand> {
+        vec![SlashCommand::new("ping", "Check that the bot is alive").build()]
+    }
+
+    fn on_command(&mut self, ctx: Context, command: CommandData) {
+        if command.name == "ping"
+            && let Err(e) = ctx.reply("pong 🏓")
+        {
+            log_info!("reply refused: {}", e.code);
+        }
+    }
+}
+
+export_bot!(Ping);
+```
+
+</TabItem>
+</Tabs>
+
+## The manifest
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```toml title="zaun-bot.toml"
+app_id = "org.zaun.examples.ts-ping"
+version = "0.1.0"
+name = "Ping"
+description = "Answers /ping with pong."
+permissions = ["VIEW_CHANNEL", "SEND_MESSAGES"]
+
+[capabilities]
+# Nothing beyond interactions: no message content, no network, no storage.
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```toml title="zaun-bot.toml"
+app_id = "org.zaun.examples.ping"
+version = "0.1.0"
+name = "Ping"
+description = "Answers /ping with pong."
+permissions = ["VIEW_CHANNEL", "SEND_MESSAGES"]
+
+[capabilities]
+# Nothing beyond interactions: no message content, no network, no storage.
+```
+
+</TabItem>
+</Tabs>
+
+## How it works
+
+- The command is registered every time the bot starts (`bot.command(..)` in TypeScript, `Bot::commands` in Rust).
+- The handler answers with a reply. A refused reply (for example, the bot lost `SEND_MESSAGES` in that channel) is logged (TypeScript: the `error` event and the host log; Rust: `log_info!`).
+
+## Run it
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```sh
+git clone https://github.com/zaunchat/zaun-bot && cd zaun-bot/examples/ts/ping
+npm install
+zbot build && zbot pack --unsigned
+zaun-host bot install --community <ID> *.zbot   # on a host with allow_unsigned = true
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```sh
+git clone https://github.com/zaunchat/zaun-bot && cd zaun-bot/examples/rust/ping
+zbot build && zbot pack --unsigned
+zaun-host bot install --community <ID> *.zbot   # on a host with allow_unsigned = true
+```
+
+</TabItem>
+</Tabs>

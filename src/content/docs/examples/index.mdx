@@ -1,21 +1,26 @@
 ---
 title: "Examples"
-description: "Complete, working bots and programs with explanations."
+description: "Complete, working bots and programs with explanations, in TypeScript and Rust."
 sidebar:
   order: 0
 ---
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-## Hosted bots (zaun-bot, Rust)
+## Hosted bots (zaun-bot: TypeScript and Rust)
+
+Every hosted-bot example is shown in TypeScript (`@zaun/bot`) and Rust (`zaun-bot`), doing exactly
+the same thing.
 
 <CardGrid>
 	<LinkCard title="Ping" href="/examples/ping/" description="One slash command, one reply." />
 	<LinkCard title="Poll with buttons" href="/examples/poll-buttons/" description="Buttons that update a message in place." />
 	<LinkCard title="Feedback form" href="/examples/feedback-modal/" description="A modal, an ephemeral thanks, and a follow-up." />
+	<LinkCard title="Welcome DM" href="/examples/welcome-dm/" description="Member events and direct messages." />
+	<LinkCard title="Music in voice" href="/examples/music/" description="Voice channels, a queue and control buttons." />
 </CardGrid>
 
-## With zaun-client (Rust and JavaScript)
+## With zaun-client (JavaScript and Rust)
 
 <CardGrid>
 	<LinkCard title="Ping bot" href="/examples/client-ping-bot/" description="An external bot answering text commands." />

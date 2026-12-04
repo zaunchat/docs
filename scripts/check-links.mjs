@@ -22,11 +22,12 @@ function* html(dir) {
   }
 }
 
-/** The generated section a path belongs to (`api/rust/zaun-bot`, `reference/js`), if any. */
+/** The generated section a path belongs to (`api/rust/zaun-bot`, `reference/js/zaun-bot`), if any. */
 function generatedRoot(rel) {
   const rust = rel.match(/^\/(api|reference)\/rust\/(zaun-[^/]+)\//);
   if (rust) return `${rust[1]}/rust/${rust[2]}`;
-  if (rel.startsWith('/reference/js/')) return 'reference/js';
+  const js = rel.match(/^\/reference\/js\/([^/]+)\//);
+  if (js) return `reference/js/${js[1]}`;
   return null;
 }
 

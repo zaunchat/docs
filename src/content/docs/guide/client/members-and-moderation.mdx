@@ -13,15 +13,6 @@ The cache has the community's roles and channels, and the members it has seen. F
 member list when you need it:
 
 <Tabs syncKey="lang">
-<TabItem label="Rust">
-
-```rust
-let members = community.fetch_members()?;
-let mods = community.create_role("Moderators", Permissions::KICK_MEMBERS | Permissions::TIMEOUT_MEMBERS)?;
-members[0].add_role(&mods)?;
-```
-
-</TabItem>
 <TabItem label="JavaScript">
 
 ```js
@@ -31,24 +22,33 @@ await members.first().roles.add(mods);
 ```
 
 </TabItem>
+<TabItem label="Rust">
+
+```rust
+let members = community.fetch_members()?;
+let mods = community.create_role("Moderators", Permissions::KICK_MEMBERS | Permissions::TIMEOUT_MEMBERS)?;
+members[0].add_role(&mods)?;
+```
+
+</TabItem>
 </Tabs>
 
 ## Checking permissions
 
 <Tabs syncKey="lang">
+<TabItem label="JavaScript">
+
+```js
+if (member.permissions(channel).has("SendMessages")) { /* … */ }
+```
+
+</TabItem>
 <TabItem label="Rust">
 
 ```rust
 use zaun_client::protocol::bits::Permissions;
 
 if author.can(Permissions::SEND_MESSAGES, Some(message.channel())) { /* … */ }
-```
-
-</TabItem>
-<TabItem label="JavaScript">
-
-```js
-if (member.permissions(channel).has("SendMessages")) { /* … */ }
 ```
 
 </TabItem>
@@ -60,6 +60,15 @@ do; the host still decides (it also applies lockdowns and newcomer rules).
 ## Moderation
 
 <Tabs syncKey="lang">
+<TabItem label="JavaScript">
+
+```js
+await target.timeout(10 * 60_000, "cool down");
+await target.kick("asked to");
+await target.ban("spam");
+```
+
+</TabItem>
 <TabItem label="Rust">
 
 ```rust
@@ -68,15 +77,6 @@ use std::time::Duration;
 target.timeout(Some(Duration::from_secs(600)), Some("cool down"))?;
 target.kick(Some("asked to"))?;
 target.ban(Some("spam"))?;
-```
-
-</TabItem>
-<TabItem label="JavaScript">
-
-```js
-await target.timeout(10 * 60_000, "cool down");
-await target.kick("asked to");
-await target.ban("spam");
 ```
 
 </TabItem>
@@ -89,6 +89,14 @@ member can't come back with the same identity.
 ## Invites and channels
 
 <Tabs syncKey="lang">
+<TabItem label="JavaScript">
+
+```js
+const link = await community.createInvite({ maxUses: 5, expiresIn: 86_400 });
+const lounge = await community.channels.create("lounge", { type: "voice" });
+```
+
+</TabItem>
 <TabItem label="Rust">
 
 ```rust
@@ -96,14 +104,6 @@ use zaun_client::protocol::model::ChannelKind;
 
 let link = community.create_invite(5, Some(Duration::from_secs(86_400)))?; // 5 uses, one day
 let lounge = community.create_channel("lounge", ChannelKind::Voice)?;
-```
-
-</TabItem>
-<TabItem label="JavaScript">
-
-```js
-const link = await community.createInvite({ maxUses: 5, expiresIn: 86_400 });
-const lounge = await community.channels.create("lounge", { type: "voice" });
 ```
 
 </TabItem>
