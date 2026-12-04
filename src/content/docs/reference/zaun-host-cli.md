@@ -44,11 +44,14 @@ These talk to the running host through `D/control.sock`. Every one also takes `-
 | `bot update --community ID BOT FILE` | Installs a newer version (same publisher, higher version). Wider requests wait for approval. |
 | `bot grant --community ID BOT [--permissions DECIMAL] [--capabilities CAP,…]` | Replaces the bot's grants, within its request and the host's ceiling. |
 | `bot enable` / `bot disable` / `bot remove --community ID BOT` | As named. Removing deletes its role, commands and storage. |
+| `bot config --community ID BOT [--set KEY=VALUE]… [--unset KEY]…` | Sets or clears the values of the settings the bot's manifest declares. With neither, it prints them; secret values show as `••••`. |
+| `bot logs --community ID BOT [--follow]` | The bot's latest log lines, which the host keeps in memory. `--follow` keeps printing new lines. |
 
 `CAP` is a permission name (`SEND_MESSAGES`) or a capability: `message_content`, `members`,
 `presence`, `timers`, `attachments`, `storage:<MiB>`, `network:<host>`.
 
 :::note[Planned]
-`bot logs`, `bot update --all` and installing from an `https://` URL are accepted by the parser but not
-yet implemented by the host.
+`bot update --all` and installing from an `https://` URL are accepted by the parser but not yet
+implemented by the host. Download the package first and give its path. See
+[Coming soon](/resources/coming-soon/) for registries and update checks.
 :::
