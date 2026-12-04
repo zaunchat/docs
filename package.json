@@ -1,0 +1,30 @@
+{
+  "name": "zaun-docs",
+  "private": true,
+  "type": "module",
+  "description": "Documentation for Zaun: hosts, zaun-client and zaun-bot. Guides, examples and API reference.",
+  "license": "MIT AND CC-BY-4.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "gen": "node scripts/fetch-sources.mjs && node scripts/gen-wit.mjs && node scripts/gen-rust.mjs",
+    "gen:fetch": "node scripts/fetch-sources.mjs",
+    "gen:wit": "node scripts/gen-wit.mjs",
+    "gen:rust": "node scripts/gen-rust.mjs",
+    "build": "astro build && node scripts/check-links.mjs",
+    "preview": "astro preview",
+    "check-links": "node scripts/check-links.mjs"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "7.3.10",
+    "@astrojs/starlight": "0.43.2",
+    "astro": "7.4.14",
+    "sharp": "0.35.6",
+    "starlight-typedoc": "0.23.3",
+    "typedoc": "0.28.20",
+    "typedoc-plugin-markdown": "4.14.1",
+    "typescript": "5.9.3"
+  }
+}

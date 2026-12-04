@@ -1,0 +1,104 @@
+---
+title: "Bot quick start"
+description: "Write, build, pack and install a /ping bot with the Rust SDK and zbot."
+sidebar:
+  order: 2
+---
+
+import { Steps, FileTree } from '@astrojs/starlight/components';
+
+<Steps>
+
+1. **Install the tools.**
+
+   ```sh
+   rustup target add wasm32-wasip2
+   cargo install --git https://github.com/zaunchat/zaun-bot zbot
+   ```
+
+   Or download `zbot` for Linux, macOS or Windows from the
+   [zaun-bot releases](https://github.com/zaunchat/zaun-bot/releases).
+
+2. **Create a bot.**
+
+   ```sh
+   zbot new ping && cd ping
+   ```
+
+   <FileTree>
+   - ping/
+     - Cargo.toml a cdylib depending on zaun-bot
+     - zaun-bot.toml the manifest: what the bot asks for
+     - src/
+       - lib.rs a /ping bot
+   </FileTree>
+
+3. **Write the bot.** A bot is a type implementing `Bot`, exported once with `export_bot!`. Every
+   handler has a no-op default; implement the ones you need.
+
+   ```rust title="src/lib.rs"
+   use zaun_bot::prelude::*;
+
+   #[derive(Default)]
+   struct Ping;
+
+   impl Bot for Ping {
+       fn commands(&mut self, _: &Config) -> Vec<ApplicationCommand> {
+           vec![SlashCommand::new("ping", "Check that the bot is alive").build()]
+       }
+
+       fn on_command(&mut self, ctx: Context, command: CommandData) {
+           if command.name == "ping" {
+               let _ = ctx.reply("pong 🏓");
+           }
+       }
+   }
+
+   export_bot!(Ping);
+   ```
+
+4. **Say what it needs** in the manifest. Ask for the least you can: owners see every request in
+   plain words before they install.
+
+   ```toml title="zaun-bot.toml"
+   app_id = "org.example.ping"
+   version = "0.1.0"
+   name = "Ping"
+   description = "Answers /ping with pong."
+   permissions = ["VIEW_CHANNEL", "SEND_MESSAGES"]
+
+   [capabilities]
+   # nothing beyond interactions: no message content, no network, no storage
+   ```
+
+5. **Build, pack and inspect.**
+
+   ```sh
+   zbot build                  # cargo build --release --target wasm32-wasip2
+   zbot pack --unsigned        # org.example.ping-0.1.0.zbot
+   zbot inspect *.zbot         # what it is and what it asks for, in plain words
+   ```
+
+6. **Install it on a host.** For a development package, the host needs `allow_unsigned = true` in
+   its `[bots]` configuration.
+
+   ```sh
+   zaun-host bot install --community <COMMUNITY_ID> org.example.ping-0.1.0.zbot
+   ```
+
+   The command shows what the bot asks for and asks you to confirm. Members now see `/ping` in
+   their command picker.
+
+</Steps>
+
+:::caution[Answer within 3 seconds]
+Every interaction must be answered within 3 seconds: with a reply, a modal, an update, or
+`ctx.defer(..)` followed later by `ctx.edit_original(..)`. The host defers for you at 2.5 s if a
+handler is still running, but one handler runs at a time per bot, so slow handlers hold up others.
+:::
+
+## Next
+
+- [Slash commands](/guide/bots/slash-commands/) and [options](/guide/bots/options-and-autocomplete/)
+- [Interactions and responses](/guide/bots/interactions/)
+- More complete [examples](/examples/)

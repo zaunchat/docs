@@ -1,0 +1,110 @@
+---
+title: "Members, roles and moderation"
+description: "Read members and roles, check permissions, and kick, ban and time out from code."
+sidebar:
+  order: 5
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+## Members and roles
+
+The cache has the community's roles and channels, and the members it has seen. Fetch the full
+member list when you need it:
+
+<Tabs syncKey="lang">
+<TabItem label="Rust">
+
+```rust
+let members = community.fetch_members()?;
+let mods = community.create_role("Moderators", Permissions::KICK_MEMBERS | Permissions::TIMEOUT_MEMBERS)?;
+members[0].add_role(&mods)?;
+```
+
+</TabItem>
+<TabItem label="JavaScript">
+
+```js
+const members = await community.members.fetch();
+const mods = await community.roles.create("Moderators", { permissions: ["KickMembers", "TimeoutMembers"] });
+await members.first().roles.add(mods);
+```
+
+</TabItem>
+</Tabs>
+
+## Checking permissions
+
+<Tabs syncKey="lang">
+<TabItem label="Rust">
+
+```rust
+use zaun_client::protocol::bits::Permissions;
+
+if author.can(Permissions::SEND_MESSAGES, Some(message.channel())) { /* … */ }
+```
+
+</TabItem>
+<TabItem label="JavaScript">
+
+```js
+if (member.permissions(channel).has("SendMessages")) { /* … */ }
+```
+
+</TabItem>
+</Tabs>
+
+This uses the same resolver as the host, applied to the cache. Use it to hide what a member can't
+do; the host still decides (it also applies lockdowns and newcomer rules).
+
+## Moderation
+
+<Tabs syncKey="lang">
+<TabItem label="Rust">
+
+```rust
+use std::time::Duration;
+
+target.timeout(Some(Duration::from_secs(600)), Some("cool down"))?;
+target.kick(Some("asked to"))?;
+target.ban(Some("spam"))?;
+```
+
+</TabItem>
+<TabItem label="JavaScript">
+
+```js
+await target.timeout(10 * 60_000, "cool down");
+await target.kick("asked to");
+await target.ban("spam");
+```
+
+</TabItem>
+</Tabs>
+
+Each needs the matching permission (`TIMEOUT_MEMBERS`, `KICK_MEMBERS`, `BAN_MEMBERS`) and a highest
+role above the target's. Nobody can act on the owner. Bans follow the member's key, so a banned
+member can't come back with the same identity.
+
+## Invites and channels
+
+<Tabs syncKey="lang">
+<TabItem label="Rust">
+
+```rust
+use zaun_client::protocol::model::ChannelKind;
+
+let link = community.create_invite(5, Some(Duration::from_secs(86_400)))?; // 5 uses, one day
+let lounge = community.create_channel("lounge", ChannelKind::Voice)?;
+```
+
+</TabItem>
+<TabItem label="JavaScript">
+
+```js
+const link = await community.createInvite({ maxUses: 5, expiresIn: 86_400 });
+const lounge = await community.channels.create("lounge", { type: "voice" });
+```
+
+</TabItem>
+</Tabs>

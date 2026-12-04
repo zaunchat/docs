@@ -1,0 +1,63 @@
+---
+title: "External bots with zaun-client"
+description: "A bot that runs outside the host and joins like a member, using zaun-client in Rust or JavaScript."
+sidebar:
+  order: 13
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Not every bot has to run inside the host. A program using [`zaun-client`](/guide/client/installation/)
+joins a community with an invite like any member and acts through the same API as an app: read
+messages, reply, react, moderate, play audio in voice.
+
+Compared with a hosted bot:
+
+| | Hosted bot (zaun-bot) | External bot (zaun-client) |
+|---|---|---|
+| Runs | inside the host, as WebAssembly | anywhere: your machine, a server |
+| Latency | in-process | every exchange crosses SimpleX |
+| Sandbox | enforced by the host | none: it's your program |
+| Installs | by the owner or operator | joins with an invite |
+| Reads messages | only with `message_content` | whatever its roles let it see |
+| Slash commands, components, modals | yes | the protocol supports them; typed `zaun-client` APIs are [coming](/resources/coming-soon/) |
+| Voice | not yet | yes (`AudioPlayer`) |
+
+## A text-command bot
+
+<Tabs syncKey="lang">
+<TabItem label="Rust">
+
+```rust
+use zaun_client::{Client, Event};
+
+let client = Client::builder("./bot").name("Ping bot").key(std::env::var("ZAUN_BOT_KEY")?).start()?;
+for event in client.events() {
+    if let Event::MessageCreate(message) = event {
+        if !message.is_mine() && message.content() == "!ping" {
+            message.reply("pong")?;
+        }
+    }
+}
+```
+
+</TabItem>
+<TabItem label="JavaScript">
+
+```js
+import { Client } from "zaun-client";
+
+const client = await Client.start({ name: "Ping bot", key: process.env.ZAUN_KEY });
+client.on("messageCreate", async (message) => {
+  if (!message.mine && message.content === "!ping") await message.reply("pong");
+});
+```
+
+</TabItem>
+</Tabs>
+
+The owner can mark such a member as a bot, so it gets a BOT badge and a card like a hosted one.
+
+## Resulting code
+
+The complete program is in [Examples → Ping bot with zaun-client](/examples/client-ping-bot/).

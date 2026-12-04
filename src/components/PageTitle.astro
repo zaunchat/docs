@@ -1,0 +1,32 @@
+---
+// Starlight's page title, plus a plain link to this page as Markdown (for people pasting into
+// an AI assistant, and for agents that prefer Markdown to HTML).
+import Default from '@astrojs/starlight/components/PageTitle.astro';
+import { mdUrl } from '../lib/urls';
+
+const id = Astro.locals.starlightRoute.entry.id;
+const md = mdUrl(id);
+---
+
+<Default />
+<p class="zaun-md-link">
+	<a href={md} rel="alternate" type="text/markdown">View as Markdown</a>
+	<span aria-hidden="true">·</span>
+	<a href={mdUrl('llms', '.txt')}>llms.txt</a>
+</p>
+
+<style>
+	.zaun-md-link {
+		margin-top: 0.25rem;
+		font-size: var(--sl-text-xs);
+		color: var(--sl-color-gray-3);
+	}
+	.zaun-md-link a {
+		color: var(--sl-color-gray-2);
+		text-decoration: none;
+	}
+	.zaun-md-link a:hover {
+		color: var(--sl-color-accent-high);
+		text-decoration: underline;
+	}
+</style>

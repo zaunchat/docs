@@ -1,0 +1,22 @@
+---
+title: "Examples"
+description: "Complete, working bots and programs with explanations."
+sidebar:
+  order: 0
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## Hosted bots (zaun-bot, Rust)
+
+<CardGrid>
+	<LinkCard title="Ping" href="/examples/ping/" description="One slash command, one reply." />
+	<LinkCard title="Poll with buttons" href="/examples/poll-buttons/" description="Buttons that update a message in place." />
+	<LinkCard title="Feedback form" href="/examples/feedback-modal/" description="A modal, an ephemeral thanks, and a follow-up." />
+</CardGrid>
+
+## With zaun-client (Rust and JavaScript)
+
+<CardGrid>
+	<LinkCard title="Ping bot" href="/examples/client-ping-bot/" description="An external bot answering text commands." />
+</CardGrid>

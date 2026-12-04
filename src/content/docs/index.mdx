@@ -1,0 +1,64 @@
+---
+title: "Zaun documentation"
+description: "Run a private community host, build apps with zaun-client, and write bots that run inside your own host."
+template: splash
+hero:
+  title: Communities you own, bots you own
+  tagline: "Zaun is a community platform (channels, roles, voice, bots) that runs on a host you control, over private, post-quantum SimpleX connections. No accounts, no central server."
+  image:
+    file: ../../assets/zaun.svg
+  actions:
+    - text: Get started
+      link: /guide/introduction/
+      icon: right-arrow
+    - text: Write your first bot
+      link: /guide/bots/quickstart/
+      variant: minimal
+    - text: API reference
+      link: /reference/
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## Pick where to start
+
+<CardGrid stagger>
+	<Card title="Run a host" icon="laptop">
+		A community lives on `zaun-host`, a single program you run on a PC, a VPS or a Raspberry Pi.
+		Install it with Docker or one binary, and you own the community's data, rules and history.
+	</Card>
+	<Card title="Build a client" icon="puzzle">
+		With `zaun-client`, apps and bots join communities, post, moderate and talk in voice. The
+		same object-oriented API runs in Rust, browsers, Node.js and Bun.
+	</Card>
+	<Card title="Write a bot" icon="rocket">
+		A Zaun bot is a small WebAssembly package that runs **inside your own host**, sandboxed, with
+		slash commands, buttons, selects and modals.
+	</Card>
+	<Card title="Read the reference" icon="open-book">
+		Generated API reference for the Rust crates, the JavaScript package and the bot interface,
+		plus the `zaun-host` command line and configuration.
+	</Card>
+</CardGrid>
+
+## Bots you own
+
+On most platforms, a bot is somebody else's server that your community's messages are sent to.
+In Zaun, a bot is a package the person running the host installs, and it runs inside that host:
+
+- **No new reader.** The bot sees only what the host could already see, and only what it was granted.
+- **No extra network hops.** It talks to the community in-process, not over SimpleX.
+- **Sandboxed.** No files, no environment, no sockets; memory and CPU are capped. "No internet" is the default.
+- **Transparent.** Every member sees a BOT badge and can read the bot's card: exactly what it may do.
+
+<CardGrid>
+	<LinkCard title="Why bots run in the host" href="/guide/bots/why-bots-in-the-host/" description="The idea, and what it gives you." />
+	<LinkCard title="Bot quick start" href="/guide/bots/quickstart/" description="A /ping bot in five minutes." />
+</CardGrid>
+
+## For AI assistants and agents
+
+Every page is also plain Markdown: add `.md` to its path, or read [`/llms.txt`](/llms.txt) for an
+index and [`/llms-full.txt`](/llms-full.txt) for everything in one file. See
+[Using these docs with AI](/resources/for-ai-agents/).

@@ -1,0 +1,90 @@
+# Builds the site and deploys it to GitHub Pages: on every push to main, every day (so the
+# generated reference follows the code repositories), when another repository asks for it
+# (`repository_dispatch` with type `docs-update`), or by hand.
+#
+# Another repository triggers a rebuild with:
+#   gh api repos/zaunchat/docs/dispatches -f event_type=docs-update \
+#     -F 'client_payload[client_ref]=main'
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * *"
+  repository_dispatch:
+    types: [docs-update]
+  workflow_dispatch:
+    inputs:
+      community_ref:
+        description: zaun-community branch, tag or commit
+        default: main
+      client_ref:
+        description: zaun-client branch, tag or commit
+        default: main
+      bot_ref:
+        description: zaun-bot branch, tag or commit
+        default: main
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  ZAUN_COMMUNITY_REF: ${{ github.event.client_payload.community_ref || inputs.community_ref || 'main' }}
+  ZAUN_CLIENT_REF: ${{ github.event.client_payload.client_ref || inputs.client_ref || 'main' }}
+  ZAUN_BOT_REF: ${{ github.event.client_payload.bot_ref || inputs.bot_ref || 'main' }}
+  # Every generated section must be there, and every link must resolve.
+  ZAUN_DOCS_STRICT: "1"
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Fetch the code repositories
+        run: npm run gen:fetch
+      - name: Install each repository's pinned Rust toolchain
+        run: |
+          for repo in .cache/src/*/; do
+            (cd "$repo" && rustup toolchain install --profile minimal)
+          done
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          cache-targets: false
+          cache-directories: |
+            .cache/target
+            .cache/target-json
+          key: ${{ env.ZAUN_COMMUNITY_REF }}-${{ env.ZAUN_CLIENT_REF }}-${{ env.ZAUN_BOT_REF }}
+      - name: Generate the reference (WIT, rustdoc HTML and Markdown)
+        run: npm run gen:wit && npm run gen:rust
+      - name: Build the site and check its links
+        run: npm run build
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

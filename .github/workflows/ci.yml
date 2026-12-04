@@ -1,0 +1,67 @@
+# Pull requests: build the whole site as Deploy does (without deploying), then check every link
+# with lychee: internal links offline against the built site, external links online.
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  ZAUN_DOCS_STRICT: "1"
+
+jobs:
+  build:
+    name: Build and check links
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run gen:fetch
+      - name: Install each repository's pinned Rust toolchain
+        run: |
+          for repo in .cache/src/*/; do
+            (cd "$repo" && rustup toolchain install --profile minimal)
+          done
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          cache-targets: false
+          cache-directories: |
+            .cache/target
+            .cache/target-json
+      - run: npm run gen:wit && npm run gen:rust
+      - run: npm run build
+      # The site is served under /docs/: lay it out that way so root-relative links resolve.
+      - name: Lay out the site as served
+        run: mkdir -p site && cp -r dist site/docs
+      - name: Internal links (offline)
+        uses: lycheeverse/lychee-action@v2.9.0
+        with:
+          args: >-
+            --offline --no-progress
+            --root-dir ${{ github.workspace }}/site
+            --exclude-path site/docs/api/rust
+            'site/docs/**/*.html'
+          fail: true
+      # Reported, not blocking: third-party sites rate-limit and go down.
+      - name: External links
+        uses: lycheeverse/lychee-action@v2.9.0
+        with:
+          args: >-
+            --no-progress --max-concurrency 8 --accept 200,206,429
+            --exclude-path site/docs/api/rust
+            --exclude '^https://zaunchat\.github\.io/'
+            'site/docs/**/*.html'
+          fail: false

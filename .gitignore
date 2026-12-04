@@ -1,0 +1,13 @@
+# Dependencies and builds
+node_modules/
+dist/
+.astro/
+.tmp/
+# Fetched sources and generated reference (CI regenerates them)
+.cache/
+public/api/rust/
+src/content/docs/reference/js/
+src/content/docs/reference/rust/*/
+src/content/docs/reference/wit/*
+!src/content/docs/reference/wit/index.md
+.DS_Store

@@ -1,0 +1,57 @@
+/* Zaun's look on top of Starlight: a chem-green accent on deep green-black, readable in both
+   themes. Starlight's own tokens only, so every component follows. */
+
+:root {
+	--sl-color-accent-low: #0c3327;
+	--sl-color-accent: #1fbf84;
+	--sl-color-accent-high: #a6f5d3;
+	--sl-color-white: #f2fbf7;
+	--sl-color-gray-1: #e1ece7;
+	--sl-color-gray-2: #b9c9c2;
+	--sl-color-gray-3: #85968f;
+	--sl-color-gray-4: #4f5f59;
+	--sl-color-gray-5: #2e3c37;
+	--sl-color-gray-6: #18231f;
+	--sl-color-black: #0c1412;
+	--sl-font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--sl-content-width: 48rem;
+}
+
+:root[data-theme='light'] {
+	--sl-color-accent-low: #d4f6e7;
+	--sl-color-accent: #0d8a5e;
+	--sl-color-accent-high: #064a33;
+	--sl-color-white: #0c1412;
+	--sl-color-gray-1: #18231f;
+	--sl-color-gray-2: #2e3c37;
+	--sl-color-gray-3: #4f5f59;
+	--sl-color-gray-4: #85968f;
+	--sl-color-gray-5: #c5d3cd;
+	--sl-color-gray-6: #ecf4f0;
+	--sl-color-gray-7: #f6faf8;
+	--sl-color-black: #ffffff;
+}
+
+/* The home page hero: a soft glow behind the title. */
+[data-has-hero] .hero {
+	position: relative;
+}
+[data-has-hero] .hero::before {
+	content: '';
+	position: absolute;
+	inset: -4rem -2rem auto;
+	height: 18rem;
+	background: radial-gradient(closest-side, color-mix(in srgb, var(--sl-color-accent) 22%, transparent), transparent);
+	z-index: -1;
+	pointer-events: none;
+}
+
+/* Reference pages: signatures read as code blocks. */
+.sl-markdown-content h3 code,
+.sl-markdown-content h4 code {
+	font-size: 0.95em;
+}
+.sl-markdown-content .zaun-signature {
+	border-inline-start: 3px solid var(--sl-color-accent);
+	padding-inline-start: 0.75rem;
+}
