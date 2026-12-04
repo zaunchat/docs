@@ -88,7 +88,7 @@ function docs(text) {
     return !(inRust && /^\s*#(\s|$)/.test(l));
   }).join('\n').replace(/```(no_run|ignore|should_panic|compile_fail)/g, '```rust');
 }
-const firstSentence = (d) => (d ?? '').split(/\n\n/)[0].replace(/\s+/g, ' ').replace(/\[`?([^\]`]+)`?\]/g, '$1').slice(0, 180);
+const firstSentence = (d) => plainLinks(d ?? '').split(/\n\n/)[0].replace(/-{3,}/g, ' ').replace(/\s+/g, ' ').trim().replace(/\[`?([^\]`]+)`?\]/g, '$1').slice(0, 180);
 const isPublic = (i) => i && (i.visibility === 'public' || i.visibility === 'default');
 
 /** Walks the crate's public tree: every documented item with its module path. */
