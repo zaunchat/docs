@@ -22,7 +22,7 @@ Source in zaun-bot: [`examples/ts/music`](https://github.com/zaunchat/zaun-bot/t
 //
 // The host fetches and plays the audio in real time; the bot only says what to play. URLs must
 // be in the bot's `network` grant, and the audio must already be Opus: nothing is transcoded.
-import { ActionRowBuilder, Bot, ButtonBuilder, ButtonStyle, SlashCommandBuilder, ZaunError, type Interaction } from '@zaun/bot';
+import { ActionRowBuilder, Activity, Bot, ButtonBuilder, ButtonStyle, SlashCommandBuilder, ZaunError, type Interaction } from '@zaun/bot';
 
 const bot = new Bot();
 
@@ -102,8 +102,14 @@ bot.component('music:', (i) => act(i, () => {
   }
 }));
 
+// Members see "Listening to <track>" next to the bot while it plays.
+bot.on('trackStart', (title) => bot.presence.set('online', Activity.listening(title ?? 'music')));
+bot.on('trackEnd', () => bot.presence.set('online'));
 bot.on('trackError', (error) => bot.log.warn(`track failed: ${error}`));
-bot.on('voiceEnd', (reason) => bot.log.info(`voice stay ended: ${reason ?? 'left'}`));
+bot.on('voiceEnd', (reason) => {
+  bot.presence.set('online');
+  bot.log.info(`voice stay ended: ${reason ?? 'left'}`);
+});
 
 export const { init, onEvent, onInteraction, onAutocomplete, onTimer, onVoiceEvent } = bot.exports();
 ```
@@ -250,8 +256,19 @@ impl Bot for Music {
 
     fn on_voice_event(&mut self, event: VoiceEvent) {
         match event {
+            // Members see "Listening to <track>" next to the bot while it plays.
+            VoiceEvent::TrackStart(title) => zaun_bot::presence::set(
+                zaun_bot::presence::Status::Online,
+                zaun_bot::presence::Activity::listening(title.unwrap_or_else(|| "music".into())),
+            ),
+            VoiceEvent::TrackEnd(_) => {
+                zaun_bot::presence::set(zaun_bot::presence::Status::Online, None);
+            }
             VoiceEvent::TrackError(e) => log_info!("track failed: {e}"),
-            VoiceEvent::Ended(why) => log_info!("left voice: {}", why.unwrap_or_default()),
+            VoiceEvent::Ended(why) => {
+                zaun_bot::presence::set(zaun_bot::presence::Status::Online, None);
+                log_info!("left voice: {}", why.unwrap_or_default());
+            }
             _ => {}
         }
     }
@@ -310,6 +327,8 @@ network = ["music.example.org"]
   through the bot's network grant as it plays. `/queue` shows what is playing and what comes next.
 - Every command and button answers the invoker privately, with the result or the host's refusal
   (for example `FORBIDDEN` without `CONNECT`).
+- While a track plays, members see "Listening to" the track next to the bot; it clears when the
+  track ends or the bot leaves ([Status and presence](/guide/bots/status-and-presence/)).
 - Track errors and the end of the voice stay are logged. Audio must already be Opus: convert other
   formats once with `ffmpeg -c:a libopus`.
 

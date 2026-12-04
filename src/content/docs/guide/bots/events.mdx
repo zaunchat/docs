@@ -126,7 +126,7 @@ To see events before the typed handlers, override `on_event(ctx, event)`; call
 | `channelCreate`, `channelUpdate`, `channelDelete` | `on_channel_create`, `on_channel_update`, `on_channel_delete` | `channels` |
 | `roleCreate`, `roleUpdate`, `roleDelete` | `on_role_create`, `on_role_update`, `on_role_delete` | `roles` |
 | `typingStart` | `on_typing_start` | `typing` |
-| `presenceUpdate` | `on_presence_update` | `presence` |
+| `presenceUpdate` (`{ memberId, status, activity }`; see [Status and presence](/guide/bots/status-and-presence/#other-members-presence)) | `on_presence_update` | `presence` |
 | `communityUpdate` | `on_community_update` | `community` |
 | `commandsUpdate` | `on_commands_update` | `commands` |
 | `dmCreate`, `dmDelete` | `on_dm_open`, `on_dm_close` | `dms` |
@@ -145,6 +145,7 @@ see [Voice and music](/guide/bots/voice-and-music/)) and `error`.
 | `ctx.delete(message)` | `ctx.delete_message(&message)` | deletes it (the bot's own, or any with `MANAGE_MESSAGES`) |
 | `ctx.dm(memberId, reply)` | `ctx.dm(member_id, reply)` | sends a [direct message](/guide/bots/direct-messages/) |
 | `ctx.isMe(memberId)` | `ctx.is_me(member_id)` | whether that is the bot itself |
+| `ctx.setPresence(status, activity?)`, `ctx.setStatusText(text)` | `zaun_bot::presence::set(..)`, `presence::set_status_text(..)` | sets the bot's own [status and presence](/guide/bots/status-and-presence/) |
 
 Handlers run one at a time, so keep them short: long work blocks the bot's next events and
 interactions. Every call is an ordinary command on the bot's member, checked by the host's

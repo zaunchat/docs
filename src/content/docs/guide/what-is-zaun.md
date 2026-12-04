@@ -44,6 +44,8 @@ invites, moderation, voice and bots**, but without accounts and without a compan
 - Rich embeds, and for bots: slash commands, buttons, selects and modals, events, direct messages
   and music in voice channels.
 - Typing indicators per channel: with names, anonymous, or off.
+- Status and presence: online, idle, do not disturb or invisible, an activity ("Listening to …"),
+  and a custom status text, for members and bots alike.
 
 ## The one trade-off to know
 

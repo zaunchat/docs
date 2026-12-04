@@ -2,7 +2,7 @@
 title: "Porting an existing bot"
 description: "Moving a bot from another chat platform's interactions API to Zaun; what maps directly and what differs."
 sidebar:
-  order: 18
+  order: 19
 ---
 
 Zaun's interaction model uses the same shapes most chat platforms' bot APIs have converged on:
@@ -38,6 +38,7 @@ by changing imports and the entry point:
 | `SlashCommandBuilder`, `EmbedBuilder`, `ButtonBuilder`, `ActionRowBuilder`, `StringSelectMenuBuilder`, `ModalBuilder`, `TextInputBuilder`, `ContainerBuilder`, … | the same names |
 | `messageCreate`, `messageReactionAdd` and member-join events | `bot.on('messageCreate' \| 'messageReactionAdd' \| 'memberAdd', (payload, ctx) => …)`; ask for them in the manifest's `events` |
 | `user.send(..)` for a direct message | `ctx.dm(memberId, ..)` or `bot.messages.dm(memberId, ..)` (capability `dms`) |
+| setting the bot's presence or activity ("Listening to …") | `bot.presence.set('online', Activity.listening(..))`; custom status text with `bot.presence.setStatusText(..)` ([Status and presence](/guide/bots/status-and-presence/)) |
 | a voice library and an audio player | `bot.voice.join`, `play`, `enqueue`, … (capability `voice`; the host plays Opus) |
 | your own database, `fetch`, `setTimeout` | `bot.storage`, `bot.http.fetch` (granted hosts only), `bot.timers` |
 | `client.login(..)` at the end of the file | `export const { init, onEvent, onInteraction, onAutocomplete, onTimer, onVoiceEvent } = bot.exports();` |
@@ -57,5 +58,5 @@ by changing imports and the entry point:
 - **Your own database and HTTP client** become storage (granted bytes) and HTTP fetch (granted
   hosts only); `setTimeout`/cron become timers. In TypeScript, `setTimeout` never fires.
 - **One handler at a time** per bot instance, and state in fields may vanish on restart.
-- **Not available:** premium buttons, entitlements, activities, polls, stickers, custom emoji in
+- **Not available:** premium buttons, entitlements, pictures on activities, polls, stickers, custom emoji in
   components (Unicode only), webhooks.

@@ -8,13 +8,6 @@ sidebar:
 These are in progress on branches or planned. They are **not** on the `main` branches these docs
 describe, and details may change.
 
-## Status and activities
-
-- **Statuses**: online, idle, do not disturb and invisible, for members and bots.
-- **Activities**: "Playing …", "Listening to …", "Watching …", "Competing in …", "Streaming …" (with
-  an `https` link), and a custom status with an emoji, set by members and by bots.
-- **Custom status text** kept by the host, with an optional "clear after".
-
 ## Bots
 
 - **Package signing in `zbot`**: `zbot keygen` and `zbot sign` with post-quantum publisher keys.

@@ -2,7 +2,7 @@
 title: "Manifest, grants and the bot card"
 description: "What a bot asks for in zaun-bot.toml, how grants are decided, and what every member can see."
 sidebar:
-  order: 14
+  order: 15
 ---
 
 ## The manifest
@@ -23,7 +23,7 @@ update_url = "https://example.org/weather/"   # optional
 [capabilities]
 message_content = false            # read every message (privileged; shown to all members)
 members = false                    # list members
-presence = false                   # online status
+presence = false                   # receive other members' status and activity
 dms = false                        # direct messages with members
 voice = false                      # join voice channels and play audio
 timers = true
@@ -50,7 +50,7 @@ granted through a **managed role** that only the bot holds; its bits change only
 |---|---|
 | `message_content` | receive the text of messages that don't mention it (privileged) |
 | `members` | list and fetch members beyond those it sees in events |
-| `presence` | receive online-status events |
+| `presence` | receive other members' status and activity (`presenceUpdate`); setting the bot's [own presence](/guide/bots/status-and-presence/) needs nothing |
 | `dms` | open [direct messages](/guide/bots/direct-messages/) with members (the operator may forbid it host-wide: `[bots] allow_dms`) |
 | `voice` | join voice channels and [play audio](/guide/bots/voice-and-music/) (`[bots] allow_voice`); `CONNECT` and `SPEAK` still apply per channel |
 | `timers` | schedule timers |

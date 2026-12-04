@@ -17,10 +17,12 @@ Source in zaun-bot: [`examples/ts/ping`](https://github.com/zaunchat/zaun-bot/tr
 <TabItem label="TypeScript">
 
 ```ts title="src/index.ts"
-// `/ping` → "pong", in TypeScript.
-import { Bot, SlashCommandBuilder } from '@zaun/bot';
+// `/ping` → "pong", in TypeScript. Shows "Listening to /ping" as its activity.
+import { Activity, Bot, SlashCommandBuilder } from '@zaun/bot';
 
 const bot = new Bot();
+
+bot.on('init', () => bot.presence.set('online', Activity.listening('/ping')));
 
 bot.command(
   new SlashCommandBuilder().setName('ping').setDescription('Check that the bot is alive'),
@@ -36,14 +38,20 @@ export const { init, onEvent, onInteraction, onAutocomplete, onTimer, onVoiceEve
 <TabItem label="Rust">
 
 ```rust title="src/lib.rs"
-//! `/ping` → "pong", with the round trip the bot saw.
+//! `/ping` → "pong", with the round trip the bot saw. Shows "Listening to /ping" as its
+//! activity.
 
 use zaun_bot::prelude::*;
+use zaun_bot::presence;
 
 #[derive(Default)]
 struct Ping;
 
 impl Bot for Ping {
+    fn on_start(&mut self, _: &Config) {
+        presence::set(Status::Online, Activity::listening("/ping"));
+    }
+
     fn commands(&mut self, _: &Config) -> Vec<ApplicationCommand> {
         vec![SlashCommand::new("ping", "Check that the bot is alive").build()]
     }
@@ -99,6 +107,7 @@ permissions = ["VIEW_CHANNEL", "SEND_MESSAGES"]
 ## How it works
 
 - The command is registered every time the bot starts (`bot.command(..)` in TypeScript, `Bot::commands` in Rust).
+- When the instance starts, it sets its activity: members see "Listening to /ping" next to it ([Status and presence](/guide/bots/status-and-presence/)). Setting its own status needs no capability.
 - The handler answers with a reply. A refused reply (for example, the bot lost `SEND_MESSAGES` in that channel) is logged (TypeScript: the `error` event and the host log; Rust: `log_info!`).
 
 ## Run it

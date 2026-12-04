@@ -1,6 +1,6 @@
 ---
 title: "Limits"
-description: "Sizes, counts and timings for messages, embeds, application commands, interactions, components and bots."
+description: "Sizes, counts and timings for messages, embeds, application commands, interactions, components, presence and bots."
 sidebar:
   order: 3
 ---
@@ -56,6 +56,16 @@ Hosts may set stricter values. Text lengths count Unicode characters.
 | Modal | title 45; 1–5 top-level labels or text displays |
 | Text input | 0–4 000 characters |
 | File upload | 0–10 files |
+
+## Status and presence
+
+| Item | Limit |
+|---|---|
+| Activity name | 1–128 |
+| Activity details / state | 0–128 each |
+| Custom status text | 1–128 |
+| Emoji (activity or custom status) | one Unicode emoji, ≤ 64 bytes |
+| Presence changes shown | one per member every 3 s; the latest wins |
 
 ## Bots
 

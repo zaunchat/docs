@@ -2,7 +2,7 @@
 title: "Installing bots on a host"
 description: "Install, review, grant, update, disable and remove bots with zaun-host bot, or from a client as the owner."
 sidebar:
-  order: 16
+  order: 17
 ---
 
 Only whoever controls the host installs, updates, grants, enables, disables or removes a bot:

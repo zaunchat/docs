@@ -2,7 +2,7 @@
 title: "Packaging, signing and updates"
 description: "The .zbot package format, publisher signatures, and how hosts accept updates."
 sidebar:
-  order: 15
+  order: 16
 ---
 
 ## The `.zbot` package
