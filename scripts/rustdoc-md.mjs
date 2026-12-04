@@ -63,9 +63,13 @@ function fnSig(name, f) {
   return `pub ${h.is_const || h.const ? 'const ' : ''}${h.is_async || h.async ? 'async ' : ''}fn ${name}${generics(f.generics)}(${inputs.join(', ')})${out}`;
 }
 
-/** Rustdoc intra-doc links (`[x](Self::x)`, `[`Foo`]`) as plain text: they only resolve in rustdoc. */
+/** Rustdoc intra-doc links (`[x](Self::x)`, `[`Foo`]`) as plain text: they only resolve in rustdoc.
+ * Also drops citations of the specification's section numbers (it is not published). */
 function plainLinks(text) {
   return text
+    .replace(/\s*\((?:the\s+)?(?:specification\s+)?§[^)]*\)/g, '')
+    .replace(/(?:the\s+)?specification\s+§[\d.]+(?:(?:,\s*|\s+and\s+)§[\d.]+)*/g, 'the protocol')
+    .replace(/§[\d.]+(?:(?:,\s*|\s+and\s+)§[\d.]+)*/g, 'the protocol')
     .replace(/\[([^\]]+)\]\((?!https?:|#|\/)[^)\s]*\)/g, '$1')
     .replace(/\[(`[^`\]]+`)\](?![(\[:])/g, '$1');
 }
