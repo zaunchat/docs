@@ -35,12 +35,19 @@ jobs:
           for repo in .cache/src/*/; do
             (cd "$repo" && rustup toolchain install --profile minimal)
           done
+      # Restores what Deploy saved from main (same key and job id); never saves.
       - uses: Swatinem/rust-cache@v2.9.3
         with:
+          workspaces: |
+            .cache/src/zaun-community
+            .cache/src/zaun-client
+            .cache/src/zaun-bot
           cache-targets: false
           cache-directories: |
             .cache/target
             .cache/target-json
+          key: main-main-main
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: npm run gen:wit && npm run gen:rust
       - run: npm run build
       # The site is served under /docs/: lay it out that way so root-relative links resolve.

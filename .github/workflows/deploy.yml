@@ -2,6 +2,11 @@
 # generated reference follows the code repositories), when another repository asks for it
 # (`repository_dispatch` with type `docs-update`), or by hand.
 #
+# The daily run rebuilds only when this repository or the main branch of a code repository
+# moved since the live site was built: the site publishes the commits it was built from in
+# build-sources.txt, and the check job compares them with the current heads. Every other
+# trigger always rebuilds.
+#
 # Another repository triggers a rebuild with:
 #   gh api repos/zaunchat/docs/dispatches -f event_type=docs-update \
 #     -F 'client_payload[client_ref]=main'
@@ -42,10 +47,47 @@ env:
   ZAUN_BOT_REF: ${{ github.event.client_payload.bot_ref || inputs.bot_ref || 'main' }}
   # Every generated section must be there, and every link must resolve.
   ZAUN_DOCS_STRICT: "1"
+  # Where the site is served (astro.config.mjs: site and base).
+  SITE_URL: https://zaunchat.github.io/docs
 
 jobs:
+  check:
+    name: Anything new?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - name: Compare the live site's sources with the current heads
+        id: check
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" != schedule ]]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            echo "docs $GITHUB_SHA"
+            for repo in zaun-community:"$ZAUN_COMMUNITY_REF" zaun-client:"$ZAUN_CLIENT_REF" zaun-bot:"$ZAUN_BOT_REF"; do
+              head="$(git ls-remote "https://github.com/zaunchat/${repo%%:*}.git" "refs/heads/${repo#*:}" | cut -f1)"
+              [[ -n "$head" ]] || { echo "::error::no branch ${repo#*:} in ${repo%%:*}"; exit 1; }
+              echo "${repo%%:*} $head"
+            done
+          } > "$RUNNER_TEMP/now.txt"
+          cat "$RUNNER_TEMP/now.txt"
+          if curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$RUNNER_TEMP/live.txt" "$SITE_URL/build-sources.txt" \
+              && cmp -s "$RUNNER_TEMP/now.txt" "$RUNNER_TEMP/live.txt"; then
+            echo "Nothing changed since the live site was built; nothing to do."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Build
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -62,17 +104,36 @@ jobs:
           for repo in .cache/src/*/; do
             (cd "$repo" && rustup toolchain install --profile minimal)
           done
+      # The fetched repositories are the workspaces, so the key follows their Cargo.lock and
+      # toolchain files: a dependency change saves a new cache instead of reusing a stale one.
+      # Saved only from main; ci.yml restores it with the same key.
       - uses: Swatinem/rust-cache@v2.9.3
         with:
+          workspaces: |
+            .cache/src/zaun-community
+            .cache/src/zaun-client
+            .cache/src/zaun-bot
           cache-targets: false
           cache-directories: |
             .cache/target
             .cache/target-json
           key: ${{ env.ZAUN_COMMUNITY_REF }}-${{ env.ZAUN_CLIENT_REF }}-${{ env.ZAUN_BOT_REF }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Generate the reference (WIT, rustdoc HTML and Markdown)
         run: npm run gen:wit && npm run gen:rust
       - name: Build the site and check its links
         run: npm run build
+      # Read by the next daily run's check job: the commits this site was built from.
+      - name: Record the sources
+        run: |
+          set -euo pipefail
+          {
+            echo "docs $GITHUB_SHA"
+            for repo in zaun-community zaun-client zaun-bot; do
+              echo "$repo $(git -C ".cache/src/$repo" rev-parse HEAD)"
+            done
+          } > dist/build-sources.txt
+          cat dist/build-sources.txt
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
