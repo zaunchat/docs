@@ -15,6 +15,11 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # As rust-cache-r2 sets them; here too, so a run that restores the dependencies without
+  # sccache checks with the same flags and finds them fresh.
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
   ZAUN_DOCS_STRICT: "1"
 
 jobs:
@@ -35,8 +40,35 @@ jobs:
           for repo in .cache/src/*/; do
             (cd "$repo" && rustup toolchain install --profile minimal)
           done
-      # Restores what Deploy saved from main (same key and job id); never saves.
-      - uses: Swatinem/rust-cache@v2.9.3
+      # Caches on Cloudflare R2 (zaunchat/.github's actions), as in zaun-bot's CI:
+      # - The target directories with only the dependencies checked, under an exact key: the
+      #   fetched repositories' Cargo.lock, manifests and toolchain files, gen-rust.mjs and both
+      #   workflows. No fallback keys, so nothing checked against other lockfiles is reused; CI
+      #   and Deploy share it. Every object is deleted 7 days after it was written.
+      # - sccache, when that key misses: the crates a lockfile change left as they were.
+      # Both do nothing without the R2 secrets in this repository; the GitHub cache stands in
+      # then (remove that step once the secrets are set).
+      - id: deps
+        uses: zaunchat/.github/actions/r2-output-cache@ee28ee8102895f8f7b2179061950862f6f69768b # master
+        with:
+          key: docs-rust-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.cache/src/*/Cargo.lock', '.cache/src/**/Cargo.toml', '.cache/src/*/rust-toolchain.toml', 'scripts/gen-rust.mjs', '.github/workflows/ci.yml', '.github/workflows/deploy.yml') }}
+          path: |
+            .cache/target
+            .cache/target-json
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          access-key-id: ${{ secrets.R2_CACHE_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.R2_CACHE_SECRET_ACCESS_KEY }}
+      - if: steps.deps.outputs.hit != 'true'
+        uses: zaunchat/.github/actions/rust-cache-r2@d5dd50b80fdd0693169a4992f44b0ee3dc92e14b # master
+        with:
+          account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          access-key-id: ${{ secrets.R2_CACHE_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.R2_CACHE_SECRET_ACCESS_KEY }}
+      - if: steps.deps.outputs.enabled != 'true'
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: |
             .cache/src/zaun-community
@@ -49,6 +81,24 @@ jobs:
           key: main-main-main
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: npm run gen:wit && npm run gen:rust
+      # The generated reference is copied out already; keep the dependencies only.
+      - name: Drop the documented crates' output
+        if: steps.deps.outputs.enabled == 'true' && steps.deps.outputs.hit != 'true'
+        run: rm -rf .cache/target/*/doc .cache/target/*/*/doc .cache/target-json/*/doc .cache/target-json/*/*/doc
+      - if: steps.deps.outputs.enabled == 'true' && steps.deps.outputs.hit != 'true'
+        uses: zaunchat/.github/actions/r2-output-cache@ee28ee8102895f8f7b2179061950862f6f69768b # master
+        with:
+          mode: save
+          key: docs-rust-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.cache/src/*/Cargo.lock', '.cache/src/**/Cargo.toml', '.cache/src/*/rust-toolchain.toml', 'scripts/gen-rust.mjs', '.github/workflows/ci.yml', '.github/workflows/deploy.yml') }}
+          path: |
+            .cache/target
+            .cache/target-json
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          access-key-id: ${{ secrets.R2_CACHE_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.R2_CACHE_SECRET_ACCESS_KEY }}
       - run: npm run build
       # The site is served under /docs/: lay it out that way so root-relative links resolve.
       - name: Lay out the site as served
