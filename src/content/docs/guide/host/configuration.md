@@ -59,7 +59,7 @@ participants don't learn each other's addresses. TURN credentials live in their 
 ```toml
 [bots]
 enabled = true
-allow_remote_install = true # community owners may install bots from their app
+allow_remote_install = false # true: owners may also install bots from their app
 allow_unsigned = false      # development only
 max_bots = 20               # per community
 allow_network = false       # may any bot be granted internet access?
@@ -67,7 +67,8 @@ network_allow_list = []     # if set, granted hosts must be among these
 max_memory_mb = 64
 cpu_ms_per_call = 500
 max_storage_mb = 64
-allow_update_checks = false
+allow_update_checks = false # fetch registry catalogs once a day and log updates
+install_policy = "any"      # "registries": only bots a registry lists
 allow_voice = true          # bots may be granted voice: join voice channels and play audio
 allow_dms = true            # bots may be granted direct messages with members
 # http_proxy = "socks5h://127.0.0.1:9050"   # send bots' requests through Tor
@@ -78,4 +79,6 @@ requests leave from the host, so they reveal the host's IP address to the server
 `allow_network = false` unless you need it, or route requests through a proxy. A bot in voice
 streams through the host's own media relay; set `allow_voice = false` to keep bots out of voice
 channels, and `allow_dms = false` to stop any bot from messaging members privately. See
-[Installing bots on a host](/guide/bots/installing/).
+[Installing bots on a host](/guide/bots/installing/), and
+[Installing a bot from a registry](/guide/bots/installing-from-a-registry/) for registries
+(`install_policy`, `default_registries`, `[[bots.registry]]`).
