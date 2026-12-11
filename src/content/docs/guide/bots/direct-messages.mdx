@@ -34,44 +34,85 @@ dms = true
 <TabItem label="TypeScript">
 
 ```ts
-// From any event listener:
-const { channelId, messageId } = ctx.dm(memberId, 'Hi! Your report was received.');
+// To a member you hold (an event's member, a command's invoker):
+const sent = await member.send('Hi! Your report was received.'); // a Message: sent.channelId, sent.id
 
 // From a command, to the person who used it:
-bot.messages.dm(interaction.member.memberId, { content: 'Here are your details', embeds: [details] });
-interaction.reply({ content: 'Check your direct messages.', ephemeral: true });
-
-// Lower level:
-const dm = bot.dms.open(memberId);   // the DM channel, opened if needed
-bot.dms.listOpen();                  // the bot's open DMs
-bot.dms.close(dm.channelId);
+await interaction.member.send({ content: 'Here are your details', embeds: [details] });
+await interaction.reply({ content: 'Check your direct messages.', ephemeral: true });
 ```
 
-A refusal (the member turned DMs from bots off) throws `ZaunError` with `code: 'FORBIDDEN'` and
-`detail: 'dms_closed'`.
+With only an id, fetch the user first. The DM channel itself is an object too, and the plain
+calls are in `@zaun/bot/raw`:
+
+```ts
+import { dms } from '@zaun/bot/raw';
+
+// By id only:
+const user = await client.users.fetch(memberId);
+await user.send('Hi!');
+
+// The DM channel itself:
+const dm = await member.createDM();
+await dm.send('Hi again.');
+await dm.delete(); // closes it
+
+// Lower level, plain records:
+const opened = dms.open(memberId);
+dms.listOpen();
+dms.close(opened.channelId);
+```
+
+A refusal rejects with `ZaunAPIError` (a `ZaunError`) with `code: 'FORBIDDEN'` and
+`detail: 'dms_closed'` when the member turned DMs from bots off:
+
+```ts
+import { ZaunAPIError } from '@zaun/bot';
+
+try {
+  await member.send('Your order shipped.');
+} catch (e) {
+  if (e instanceof ZaunAPIError && e.detail === 'dms_closed') return; // they turned DMs from bots off
+  throw e;
+}
+```
 
 </TabItem>
 <TabItem label="Rust">
 
 ```rust
-// From any event handler:
-let (channel_id, message_id) = ctx.dm(&member_id, "Hi! Your report was received.")?;
+// To a member you hold (an event's member, a command's invoker):
+let (channel_id, message_id) = member.send("Hi! Your report was received.")?;
 
-// From a command handler, to the person who used it:
-let me = ctx.member.member_id.clone();
-ctx.dm(&me, Reply::from("Here are your details").embed(details))?;
-ctx.reply_ephemeral("Check your direct messages.")?;
+// From a command, to the person who used it:
+cmd.member().send(CreateMessage::from("Here are your details").embed(details))?;
+cmd.reply(CreateReply::new().content("Check your direct messages.").ephemeral(true))?;
+
+// By id only:
+ctx.dm(member_id, "Hi!")?;
 ```
 
-The lower-level calls are in `zaun_bot::dms`: `open(member_id)`, `close(channel_id)`,
-`list_open()`. A refusal is a `HostError` with code `FORBIDDEN` and reason `dms_closed`.
+The lower-level calls are in `zaun_bot::raw::dms`: `open(member_id)`, `close(channel_id)`,
+`list_open()`. A refusal is a `HostError` with code `FORBIDDEN` and detail `dms_closed`:
+
+```rust
+match member.send("Your order shipped.") {
+    Ok(_) => {}
+    Err(e) if e.detail.as_deref() == Some("dms_closed") => {} // they turned DMs from bots off
+    Err(e) => return Err(e.into()),
+}
+```
 
 </TabItem>
 </Tabs>
 
-`dm` opens the DM when there is none, then sends. Replies, reactions, embeds, components and modals
-all work in a DM, and so do the bot's own slash commands (only that bot's commands work there).
-Message events in a DM are marked (`message.isDM` in TypeScript, `is_dm` in Rust).
+`member.send` and `dm` open the DM when there is none, then send. A DM's channel has kind `dm` and
+its `participants` (the bot's member and the person). Replies, reactions, embeds, components and
+modals all work in a DM, and so do the bot's own slash commands (only that bot's commands work
+there). A message in a DM is marked: `message.isDM` on `messageCreate` in TypeScript; in Rust it
+goes to `EventHandler::direct_message`, which by default calls `message_create`, so a bot that
+treats both alike implements only that one. `message.reply(..)` answers in the DM. The DM opening
+and closing are `dmCreate` / `dmDelete` (TypeScript) and `dm_open` / `dm_close` (Rust).
 
 ## The member decides
 
@@ -90,7 +131,8 @@ In apps, members do this with [zaun-client](/guide/client/direct-messages/): `me
 - A bot opens at most **10 new DMs per minute**.
 - Into a DM the member has never written in, a bot writes at most **5 messages per hour**. Once the
   member writes (or uses a command or button there), the limit lifts.
-- Beyond either: `RATE_LIMITED` with category `dms` and a retry time.
+- Beyond either: `RATE_LIMITED` with category `dms` and a retry time (`retryAfterMs` in
+  TypeScript, `retry_after_ms` in Rust).
 
 Answers to interactions are never limited this way: the member asked.
 

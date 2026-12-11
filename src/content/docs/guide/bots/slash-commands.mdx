@@ -11,9 +11,9 @@ Three kinds of application command:
 
 | Kind | `type` | Shown as | TypeScript | Rust |
 |---|---|---|---|---|
-| Slash command | 1 `CHAT_INPUT` | `/name options…` in the composer | `new SlashCommandBuilder()` | `SlashCommand::new(name, description)` |
-| User command | 2 `USER` | Apps → name, on a member | `new ContextMenuCommandBuilder().setType(ApplicationCommandType.User)` | `SlashCommand::user(name)` |
-| Message command | 3 `MESSAGE` | Apps → name, on a message | `new ContextMenuCommandBuilder().setType(ApplicationCommandType.Message)` | `SlashCommand::message(name)` |
+| Slash command | 1 `CHAT_INPUT` | `/name options…` in the composer | `new SlashCommandBuilder()` | `CreateCommand::new(name, description)` |
+| User command | 2 `USER` | Apps → name, on a member | `new ContextMenuCommandBuilder().setType(ApplicationCommandType.User)` | `CreateCommand::user(name)` |
+| Message command | 3 `MESSAGE` | Apps → name, on a message | `new ContextMenuCommandBuilder().setType(ApplicationCommandType.Message)` | `CreateCommand::message(name)` |
 
 ## Registering
 
@@ -23,44 +23,69 @@ its id as long as its name stays.
 <Tabs syncKey="lang">
 <TabItem label="TypeScript">
 
-Each `bot.command(builder, execute)` registers one command and its handler:
+Each `client.commands.add(builder, execute)` registers one command and its handler:
 
 ```ts
-import { ApplicationCommandType, Bot, ContextMenuCommandBuilder, SlashCommandBuilder } from '@zaun/bot';
+import { ApplicationCommandType, Client, ContextMenuCommandBuilder, SlashCommandBuilder } from '@zaun/bot';
 
-const bot = new Bot();
+const client = new Client();
 
-bot.command(new SlashCommandBuilder().setName('weather').setDescription("Today's weather"), (interaction) => {
-  interaction.reply('☀️ 24 °C');
+client.commands.add(new SlashCommandBuilder().setName('weather').setDescription("Today's weather"), async (interaction) => {
+  await interaction.reply('☀️ 24 °C');
 });
 
-bot.command(new ContextMenuCommandBuilder().setName('Show profile').setType(ApplicationCommandType.User), (interaction) => {
+client.commands.add(new ContextMenuCommandBuilder().setName('Show profile').setType(ApplicationCommandType.User), async (interaction) => {
   if (!interaction.isUserContextMenuCommand()) return;
-  interaction.reply({ content: `That is ${interaction.targetMember?.displayName}`, ephemeral: true });
+  await interaction.reply({ content: `That is ${interaction.targetMember?.displayName}`, ephemeral: true });
 });
 
-bot.command(new ContextMenuCommandBuilder().setName('Quote').setType(ApplicationCommandType.Message), (interaction) => {
+client.commands.add(new ContextMenuCommandBuilder().setName('Quote').setType(ApplicationCommandType.Message), async (interaction) => {
   if (!interaction.isMessageContextMenuCommand()) return;
-  interaction.reply(`> ${interaction.targetMessage?.content ?? ''}`);
+  await interaction.reply(`> ${interaction.targetMessage?.content ?? ''}`);
 });
+
+export default client;
 ```
 
-To change commands while running, call `setCommands([...])` (exported by `@zaun/bot`).
+To change the commands while the bot runs, change `client.commands` and call
+`await client.commands.deploy()`.
 
 </TabItem>
 <TabItem label="Rust">
 
-Return your commands from `Bot::commands`. To change them while running, call
-`zaun_bot::commands::set`.
+Return your commands from `EventHandler::commands`, and answer them in `interaction_create`.
+A user or message command gives the member or message it was used on with `cmd.target_id()`.
 
 ```rust
-fn commands(&mut self, _: &Config) -> Vec<ApplicationCommand> {
+fn commands(&mut self, _: &Config) -> Vec<CreateCommand> {
     vec![
-        SlashCommand::new("weather", "Today's weather").build(),
-        SlashCommand::user("Show profile").build(),
-        SlashCommand::message("Translate").build(),
+        CreateCommand::new("weather", "Today's weather"),
+        CreateCommand::user("Show profile"),
+        CreateCommand::message("Quote"),
     ]
 }
+
+fn interaction_create(&mut self, _: &Context, interaction: Interaction) -> Result {
+    let Interaction::Command(cmd) = interaction else { return Ok(()) };
+    match cmd.name() {
+        "weather" => {
+            cmd.reply("☀️ 24 °C")?;
+        }
+        "Show profile" => {
+            let id = cmd.target_id().unwrap_or_default();
+            cmd.reply(CreateReply::new().content(format!("That is {}", mention::member(id))).ephemeral(true))?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+```
+
+To change the commands while the bot runs, call the low-level
+`zaun_bot::raw::commands::set`. It takes the built records:
+
+```rust
+zaun_bot::raw::commands::set(&[CreateCommand::new("weather", "Today's weather").build()])?;
 ```
 
 </TabItem>
@@ -71,60 +96,68 @@ fn commands(&mut self, _: &Config) -> Vec<ApplicationCommand> {
 <Tabs syncKey="lang">
 <TabItem label="TypeScript">
 
+Add the definition, then give each sub-command its own handler with
+`client.commands.subcommand(path, execute)`:
+
 ```ts
-bot.command(
-  new SlashCommandBuilder().setName('remind').setDescription('Reminders')
-    .addSubcommand((s) => s.setName('add').setDescription('Add a reminder')
-      .addStringOption((o) => o.setName('what').setDescription('What to remind').setRequired(true))
-      .addIntegerOption((o) => o.setName('minutes').setDescription('In how many minutes').setRequired(true).setMinValue(1).setMaxValue(1440)))
-    .addSubcommand((s) => s.setName('list').setDescription('Your reminders')),
-  (interaction) => {
-    if (!interaction.isChatInputCommand()) return;
-    switch (interaction.options.getSubcommand()) {
-      case 'add': {
-        const what = interaction.options.getString('what', true);
-        const minutes = interaction.options.getInteger('minutes', true);
-        interaction.reply({ content: `I'll remind you of "${what}" in ${minutes} min.`, ephemeral: true });
-        break;
-      }
-      case 'list':
-        interaction.reply({ content: 'No reminders yet.', ephemeral: true });
-        break;
-    }
-  },
-);
+client.commands
+  .add(
+    new SlashCommandBuilder().setName('remind').setDescription('Reminders')
+      .addSubcommand((s) => s.setName('add').setDescription('Add a reminder')
+        .addStringOption((o) => o.setName('what').setDescription('What to remind').setRequired(true))
+        .addIntegerOption((o) => o.setName('minutes').setDescription('In how many minutes').setRequired(true).setMinValue(1).setMaxValue(1440)))
+      .addSubcommand((s) => s.setName('list').setDescription('Your reminders')),
+  )
+  .subcommand('remind add', async (interaction) => {
+    const what = interaction.options.getString('what', true);
+    const minutes = interaction.options.getInteger('minutes', true);
+    await interaction.reply({ content: `I'll remind you of "${what}" in ${minutes} min.`, ephemeral: true });
+  })
+  .subcommand('remind list', async (interaction) => {
+    await interaction.reply({ content: 'No reminders yet.', ephemeral: true });
+  });
 ```
 
-Groups use `addSubcommandGroup(..)`; read the path with `options.getSubcommandGroup()` and
-`options.getSubcommand()`.
+The longest matching path wins, and the command's own `execute` (if it has one) catches the
+rest. Groups use `addSubcommandGroup(..)`, and their paths have three words
+(`'tickets settings set'`). Inside one handler, `options.getSubcommandGroup()` and
+`options.getSubcommand()` read the path too.
 
 </TabItem>
 <TabItem label="Rust">
 
 ```rust
-use zaun_bot::prelude::*;
-
-SlashCommand::new("remind", "Reminders")
+CreateCommand::new("remind", "Reminders")
     .sub_command(
-        SubCommand::new("add", "Add a reminder")
-            .option(CommandOptionBuilder::string("what", "What to remind").required())
-            .option(CommandOptionBuilder::integer("minutes", "In how many minutes").required().range(1.0, 1440.0)),
+        CreateSubCommand::new("add", "Add a reminder")
+            .option(CreateCommandOption::string("what", "What to remind").required())
+            .option(CreateCommandOption::integer("minutes", "In how many minutes").required().range(1.0, 1440.0)),
     )
-    .sub_command(SubCommand::new("list", "Your reminders"))
-    .build();
+    .sub_command(CreateSubCommand::new("list", "Your reminders"))
 ```
 
-`on_command` then receives the path in `CommandData.group` and `CommandData.sub_command`:
+`cmd.path()` joins the name, group and sub-command with spaces, so match on it:
 
 ```rust
-fn on_command(&mut self, ctx: Context, cmd: CommandData) {
-    match (cmd.name.as_str(), cmd.sub_command.as_deref()) {
-        ("remind", Some("add")) => { /* cmd.str("what"), cmd.int("minutes") */ }
-        ("remind", Some("list")) => { /* … */ }
+fn interaction_create(&mut self, _: &Context, interaction: Interaction) -> Result {
+    let Interaction::Command(cmd) = interaction else { return Ok(()) };
+    match cmd.path().as_str() {
+        "remind add" => {
+            let what = cmd.option("what").string()?;
+            let minutes = cmd.option("minutes").integer()?;
+            cmd.reply(CreateReply::new().content(format!("I'll remind you of \"{what}\" in {minutes} min.")).ephemeral(true))?;
+        }
+        "remind list" => {
+            cmd.reply(CreateReply::new().content("No reminders yet.").ephemeral(true))?;
+        }
         _ => {}
     }
+    Ok(())
 }
 ```
+
+Groups use `.group(CreateSubCommandGroup::new(..).sub_command(..))`, and their paths have three
+words (`"tickets settings set"`). `cmd.sub_command()` gives the sub-command alone.
 
 </TabItem>
 </Tabs>
@@ -132,11 +165,50 @@ fn on_command(&mut self, ctx: Context, cmd: CommandData) {
 ## Who can use a command
 
 - Members need `USE_APPLICATION_COMMANDS` (on `@everyone` by default) and `VIEW_CHANNEL`.
-- Default member permissions additionally require those bits in the channel:
-  `.setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)` in TypeScript,
-  `.default_member_permissions(bits)` in Rust. `0` makes a command owner-only.
+- Default member permissions additionally require those bits in the channel. The host hides
+  the command from members without them and refuses it if they try (see below).
+- The bot never sees the invoker's permissions, so don't check them by hand: the host enforces
+  what the command declares.
 - Two bots may register the same name; clients show the bot's name beside each command.
 - In a [direct message](/guide/bots/direct-messages/), only that bot's own commands work.
+
+### Restricting a command
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+client.commands.add(
+  new SlashCommandBuilder().setName('purge').setDescription('Delete recent messages')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages),
+  async (interaction) => {
+    await interaction.reply({ content: 'Done.', ephemeral: true });
+  },
+  { botNeeds: PermissionFlagsBits.ManageMessages, cooldown: 10_000 },
+);
+```
+
+`setDefaultMemberPermissions(0)` makes a command owner-only. The third argument holds the
+SDK's guards, checked before the handler runs: `botNeeds` (permissions the bot needs in the
+channel), `cooldown` (milliseconds per member), `roles` (the member needs one of them) and
+`check`. A guard that refuses answers the invoker privately.
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+CreateCommand::new("purge", "Delete recent messages").needs(Permissions::MANAGE_MESSAGES)
+```
+
+`.default_member_permissions(bits)` takes the raw bits. `.owner_only()` makes a command
+owner-only:
+
+```rust
+CreateCommand::new("settings", "Change the bot's settings").owner_only()
+```
+
+</TabItem>
+</Tabs>
 
 ## Limits
 

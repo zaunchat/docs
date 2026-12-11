@@ -12,6 +12,22 @@ in **TypeScript** with `@zaun/bot` or in **Rust** with the `zaun-bot` crate: bot
 kind of package and use the same host features. This guide shows TypeScript first; pick the Rust
 tab to follow along in Rust. [TypeScript or Rust?](/guide/bots/typescript-or-rust/) compares them.
 
+## Requirements
+
+| | TypeScript | Rust |
+|---|---|---|
+| SDK | `@zaun/bot` 0.9.1 | the `zaun-bot` crate 0.9.1 (git tag `v0.9.1`) |
+| Toolchain | Node.js 22 or newer, with npm | Rust 1.95 or newer, with the `wasm32-wasip2` target |
+| Build tool | `zbot` 0.9.1 | `zbot` 0.9.1 |
+
+Use 0.9.1, not 0.9.0: in 0.9.0 a Rust bot's own `cargo test` fails to link.
+
+:::caution[`@zaun/bot` is not on npm yet]
+`npm install` cannot fetch `@zaun/bot` in a new project. Until it is published, build the
+package from a zaun-bot checkout (step 2 shows how), or write the bot in Rust. zaun-bot's own
+guide recommends Rust for any bot you want to publish until then.
+:::
+
 <Steps>
 
 1. **Install the tools.**
@@ -22,24 +38,27 @@ tab to follow along in Rust. [TypeScript or Rust?](/guide/bots/typescript-or-rus
    You need Node.js 22 or newer with npm, and `zbot`:
 
    ```sh
-   cargo install --git https://github.com/zaunchat/zaun-bot zbot
+   cargo install --git https://github.com/zaunchat/zaun-bot --tag v0.9.1 zbot
    ```
 
    Or download `zbot` for Linux, macOS or Windows from the
-   [zaun-bot releases](https://github.com/zaunchat/zaun-bot/releases). esbuild and jco (which
-   turn your TypeScript into a component) are installed into the project by `npm install`, so
-   `zbot` never downloads anything itself.
+   [zaun-bot releases](https://github.com/zaunchat/zaun-bot/releases) and check the `.sha256`
+   beside it. esbuild and jco (which turn your TypeScript into a component) are installed into
+   the project by `npm install`, so `zbot` never downloads anything itself.
 
    </TabItem>
    <TabItem label="Rust">
 
+   You need Rust 1.95 or newer and `zbot`:
+
    ```sh
    rustup target add wasm32-wasip2
-   cargo install --git https://github.com/zaunchat/zaun-bot zbot
+   cargo install --git https://github.com/zaunchat/zaun-bot --tag v0.9.1 zbot
    ```
 
    Or download `zbot` for Linux, macOS or Windows from the
-   [zaun-bot releases](https://github.com/zaunchat/zaun-bot/releases).
+   [zaun-bot releases](https://github.com/zaunchat/zaun-bot/releases) and check the `.sha256`
+   beside it.
 
    </TabItem>
    </Tabs>
@@ -51,6 +70,15 @@ tab to follow along in Rust. [TypeScript or Rust?](/guide/bots/typescript-or-rus
 
    ```sh
    zbot new ping --lang ts && cd ping
+   ```
+
+   `@zaun/bot` is not on npm yet, so build the package from a zaun-bot checkout at the same
+   version and install it from the file:
+
+   ```sh
+   git clone --depth 1 --branch v0.9.1 https://github.com/zaunchat/zaun-bot ../zaun-bot
+   (cd ../zaun-bot && npm ci && cd sdk/js && npm pack)   # writes zaun-bot-0.9.1.tgz
+   npm install ../zaun-bot/sdk/js/zaun-bot-0.9.1.tgz       # package.json: "file:…tgz"
    npm install
    ```
 
@@ -78,6 +106,14 @@ tab to follow along in Rust. [TypeScript or Rust?](/guide/bots/typescript-or-rus
        - lib.rs a /ping bot
    </FileTree>
 
+   The new `Cargo.toml` takes `zaun-bot` from the default branch. Pin the release instead, and
+   commit `Cargo.lock`:
+
+   ```toml title="Cargo.toml"
+   [dependencies]
+   zaun-bot = { git = "https://github.com/zaunchat/zaun-bot", tag = "v0.9.1" }
+   ```
+
    </TabItem>
    </Tabs>
 
@@ -86,29 +122,31 @@ tab to follow along in Rust. [TypeScript or Rust?](/guide/bots/typescript-or-rus
    <Tabs syncKey="lang">
    <TabItem label="TypeScript">
 
-   A bot is a `Bot` object: register commands with `bot.command(builder, handler)`, then export
-   the functions the host calls, once, at the end of the entry file.
+   A bot is a `Client`: add commands with `client.commands.add(builder, handler)`, then make the
+   client the entry file's default export. The host calls the client through it.
 
    ```ts title="src/index.ts"
-   import { Bot, SlashCommandBuilder } from '@zaun/bot';
+   import { Client, SlashCommandBuilder } from '@zaun/bot';
 
-   const bot = new Bot();
+   const client = new Client();
 
-   bot.command(
+   client.commands.add(
      new SlashCommandBuilder().setName('ping').setDescription('Check that the bot is alive'),
-     (interaction) => {
-       interaction.reply('pong 🏓');
+     async (interaction) => {
+       await interaction.reply('pong 🏓');
      },
    );
 
-   export const { init, onEvent, onInteraction, onAutocomplete, onTimer, onVoiceEvent } = bot.exports();
+   export default client;
    ```
 
    </TabItem>
    <TabItem label="Rust">
 
-   A bot is a type implementing `Bot`, exported once with `export_bot!`. Every handler has a no-op
-   default; implement the ones you need.
+   A bot is a type implementing `EventHandler`, exported once with `export_bot!`. There is one
+   method per event, each with a default that does nothing; implement the ones you need. Each
+   gets the bot's `Context` and the objects the event is about, and returns `Result`, so `?`
+   works on every call.
 
    ```rust title="src/lib.rs"
    use zaun_bot::prelude::*;
@@ -116,15 +154,18 @@ tab to follow along in Rust. [TypeScript or Rust?](/guide/bots/typescript-or-rus
    #[derive(Default)]
    struct Ping;
 
-   impl Bot for Ping {
-       fn commands(&mut self, _: &Config) -> Vec<ApplicationCommand> {
-           vec![SlashCommand::new("ping", "Check that the bot is alive").build()]
+   impl EventHandler for Ping {
+       fn commands(&mut self, _: &Config) -> Vec<CreateCommand> {
+           vec![CreateCommand::new("ping", "Check that the bot is alive")]
        }
 
-       fn on_command(&mut self, ctx: Context, command: CommandData) {
-           if command.name == "ping" {
-               let _ = ctx.reply("pong 🏓");
+       fn interaction_create(&mut self, _: &Context, interaction: Interaction) -> Result {
+           if let Interaction::Command(cmd) = interaction
+               && cmd.name() == "ping"
+           {
+               cmd.reply("pong 🏓")?;
            }
+           Ok(())
        }
    }
 
@@ -159,6 +200,8 @@ tab to follow along in Rust. [TypeScript or Rust?](/guide/bots/typescript-or-rus
    zbot inspect *.zbot         # what it is and what it asks for, in plain words
    ```
 
+   A TypeScript bot is about 24 MB, because the JavaScript engine is inside it.
+
    </TabItem>
    <TabItem label="Rust">
 
@@ -170,6 +213,9 @@ tab to follow along in Rust. [TypeScript or Rust?](/guide/bots/typescript-or-rus
 
    </TabItem>
    </Tabs>
+
+   To try it first, `zbot dev` runs the bot in a throwaway community on your machine and lets
+   you chat with it at the console. It needs the `zaun-host` binary.
 
 6. **Install it on a host.** For a development package, the host needs `allow_unsigned = true` in
    its `[bots]` configuration.
@@ -186,15 +232,15 @@ tab to follow along in Rust. [TypeScript or Rust?](/guide/bots/typescript-or-rus
 :::caution[Answer within 3 seconds]
 Every interaction must be answered within 3 seconds: with a reply, a modal, an update, or a
 deferral followed later by an edit (`interaction.deferReply()` then `interaction.editReply(..)` in
-TypeScript, `ctx.defer(..)` then `ctx.edit_original(..)` in Rust). The host defers for you at
-2.5 s if a handler is still running, but one handler runs at a time per bot, so slow handlers hold
+TypeScript, `cmd.defer()?` then `cmd.edit_reply(..)?` in Rust). The host defers for you at
+2.5 s if the bot has not answered, but one handler runs at a time per bot, so slow handlers hold
 up the others.
 :::
 
 <Aside type="tip" title="TypeScript notes">
-`setTimeout` and `setInterval` never fire between calls: use `bot.timers` and listen to
-`timer`. There is no `fetch`; use `bot.http.fetch(..)`. An autocomplete handler must call
-`interaction.respond(..)` before its first `await`.
+`setTimeout` and `setInterval` never fire between calls: use `client.timers` and listen with
+`client.on('timer', …)`. There is no `fetch`; use `client.http.fetch(..)`. An autocomplete
+handler must call `interaction.respond(..)` before its first `await`.
 </Aside>
 
 ## Next
@@ -203,3 +249,4 @@ up the others.
 - [Interactions and responses](/guide/bots/interactions/)
 - [Events](/guide/bots/events/), [direct messages](/guide/bots/direct-messages/) and [voice](/guide/bots/voice-and-music/)
 - More complete [examples](/examples/)
+- Coming from zaun-bot 0.7? See [Upgrading from 0.7](/guide/bots/upgrading/)

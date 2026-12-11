@@ -20,7 +20,7 @@ Up to 5 **action rows**; each holds up to 5 buttons or one select.
 ```ts
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } from '@zaun/bot';
 
-interaction.reply({
+await interaction.reply({
   content: 'Pick one',
   components: [
     new ActionRowBuilder().addComponents(
@@ -36,55 +36,75 @@ interaction.reply({
 });
 ```
 
-Clicks go to `bot.component(customId, handler)`. Answer with `interaction.update(..)` to change the
-message in place, `interaction.reply(..)` for a new message, or `interaction.deferUpdate()`.
+Clicks go to `client.components.add(match, handler)`. The match is an exact custom id, a
+prefix ending in `:` (`'vote:'` matches every `vote:…` id), a `RegExp` or a function. Answer with
+`interaction.update(..)` to change the message in place, `interaction.reply(..)` for a new
+message, or `interaction.deferUpdate()`. A select's choices are in `interaction.values`, once
+`interaction.isStringSelectMenu()` (or `isAnySelectMenu()`) says it is a select.
 
 ```ts
-bot.component('a', (interaction) => interaction.update({ content: 'You picked A', components: [] }));
-bot.component('colour', (interaction) =>
-  interaction.reply({ content: `Colour: ${interaction.values.join(', ')}`, ephemeral: true }));
+client.components.add('a', (interaction) => interaction.update({ content: 'You picked A', components: [] }));
+client.components.add('colour', (interaction) =>
+  interaction.isStringSelectMenu()
+    ? interaction.reply({ content: `Colour: ${interaction.values.join(', ')}`, ephemeral: true })
+    : undefined);
 ```
 
 </TabItem>
 <TabItem label="Rust">
 
 ```rust
-Reply::new()
-    .content("Pick one")
-    .row(ActionRow::buttons([
-        Button::primary("a", "Option A"),
-        Button::secondary("b", "Option B"),
-        Button::link("https://zaun.example/help", "Help"),
-    ]))
-    .row(ActionRow::select(
-        Select::strings("colour", &[("Red", "red"), ("Blue", "blue")]).placeholder("Colour"),
-    ));
+cmd.reply(
+    CreateReply::new()
+        .content("Pick one")
+        .row(CreateActionRow::buttons([
+            CreateButton::primary("a", "Option A"),
+            CreateButton::secondary("b", "Option B"),
+            CreateButton::link("https://zaun.example/help", "Help"),
+        ]))
+        .row(CreateActionRow::select(
+            CreateSelectMenu::strings("colour", &[("Red", "red"), ("Blue", "blue")])
+                .placeholder("Colour"),
+        )),
+)?;
 ```
 
-Clicks arrive in `on_component` with the component's `custom_id` (and `values` for selects).
-Answer with `ctx.update_message(..)` to change the message in place, `ctx.reply(..)` for a new
-message, or `ctx.defer_update()`.
+A click arrives in `interaction_create` as `Interaction::Button`, a select as
+`Interaction::Select`. Both hold a `ComponentInteraction`: `custom_id()`, `values()` (what a
+select chose) and `message()` (the message holding it). Answer with `update(..)` to replace the
+message, `reply(..)` for a new message, or `defer_update()`.
 
 ```rust
-fn on_component(&mut self, ctx: Context, c: ComponentData) {
-    match c.custom_id.as_str() {
-        "a" => { let _ = ctx.update_message(Reply::new().content("You picked A")); }
-        "colour" => { let _ = ctx.reply_ephemeral(format!("Colour: {}", c.values.join(", "))); }
+fn interaction_create(&mut self, _: &Context, interaction: Interaction) -> Result {
+    match interaction {
+        Interaction::Button(click) if click.custom_id() == "a" => {
+            click.update("You picked A")?; // replaces the message: no buttons now
+        }
+        Interaction::Select(pick) if pick.custom_id() == "colour" => {
+            let text = format!("Colour: {}", pick.values().join(", "));
+            pick.reply(CreateReply::new().content(text).ephemeral(true))?;
+        }
         _ => {}
     }
+    Ok(())
 }
 ```
+
+A bot that uses the `Router` (`impl Framework`, exported as `App<YourBot>`) can route clicks
+with `.component("vote", handler)` instead: it takes the custom id `vote` and every `vote:…`
+id, and hands the handler the parts after the name.
 
 </TabItem>
 </Tabs>
 
-Link buttons take `https://` only, and readers confirm before they open.
+`update` replaces the whole message, so send the components again if they should stay. Link
+buttons take `https://` only, and readers confirm before they open.
 
 ## Components V2
 
 A Components V2 message has no content or embeds: components carry everything. The flag can't be
 removed later. In TypeScript, a reply whose components are layout builders (a container, section,
-text display, …) is sent as V2; in Rust, `Reply::v2()` or `Reply::container(..)` turns it on.
+text display, …) is sent as V2; in Rust, `CreateReply::new().v2()` or `.container(..)` turns it on.
 
 <Tabs syncKey="lang">
 <TabItem label="TypeScript">
@@ -95,7 +115,7 @@ import {
   SeparatorBuilder, TextDisplayBuilder,
 } from '@zaun/bot';
 
-interaction.reply({
+await interaction.reply({
   components: [
     new ContainerBuilder().setAccentColor(0x5865f2)
       .addTextDisplayComponents(new TextDisplayBuilder().setContent('## Release 1.2\nEverything new this week.'))
@@ -113,14 +133,16 @@ interaction.reply({
 <TabItem label="Rust">
 
 ```rust
-Reply::new().container(
+use zaun_bot::Section; // not in the prelude
+
+cmd.reply(CreateReply::new().container(
     Container::new()
         .accent(0x5865F2)
         .text("## Release 1.2\nEverything new this week.")
         .separator()
-        .section(Section::with_button(&["Read the notes"], Button::primary("notes", "Open")))
-        .row(ActionRow::buttons([Button::success("ok", "Got it")])),
-);
+        .section(Section::with_button(&["Read the notes"], CreateButton::primary("notes", "Open")))
+        .row(CreateActionRow::buttons([CreateButton::success("ok", "Got it")])),
+))?;
 ```
 
 </TabItem>

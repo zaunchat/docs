@@ -15,21 +15,58 @@ that the owner granted; without it the call fails with `NOT_GRANTED`.
 A private key-value store per bot, kept on the host in its own database (never the community's) and
 limited to the granted bytes.
 
+The SDKs' `Store` prefixes keys and encodes values for you:
+
 <Tabs syncKey="lang">
 <TabItem label="TypeScript">
 
 ```ts
-bot.storage.setJSON('counter', 42);
-const n = bot.storage.getJSON<number>('counter');   // number | null
-const keys = bot.storage.keys('user:', { limit: 100 });
-bot.storage.delete('counter');
+import { Store } from '@zaun/bot';
+
+const users = new Store('user');                       // keys "user:…"
+users.set('M1', { name: 'Ada' });                      // a JSON value
+const user = users.get<{ name: string }>('M1');        // null when absent
+const count = users.incr('count');                     // a decimal counter
+const all = users.keys();                              // every key, without the prefix
+users.delete('M1');
 ```
 
 </TabItem>
 <TabItem label="Rust">
 
 ```rust
-use zaun_bot::storage;
+use zaun_bot::kv::Store;
+
+let users = Store::new("user");                  // keys "user:…"
+users.set_str("M1", "hello")?;
+let text = users.get_str("M1")?;                 // Option<String>
+let n = users.incr("count", 1)?;                 // a decimal counter
+let keys = users.keys()?;                        // every key, without the prefix
+users.delete("M1")?;
+```
+
+With the crate's `json` feature, `save` and `load` store any `serde` value.
+
+</TabItem>
+</Tabs>
+
+Under it are the plain calls:
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+client.storage.setJSON('counter', 42);
+const n = client.storage.getJSON<number>('counter');   // number | null
+const keys = client.storage.keys('user:', { limit: 100 });
+client.storage.delete('counter');
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+use zaun_bot::raw::storage;
 
 storage::set("counter", &42u32.to_be_bytes())?;
 let bytes = storage::get("counter")?;            // Option<Vec<u8>>
@@ -43,16 +80,45 @@ storage::delete("counter")?;
 `QUOTA_EXCEEDED` means the grant is used up. Data survives restarts and updates, moves with the
 community's export, and is deleted when the bot is removed.
 
+### Counters, compare-and-set and expiring keys
+
+Each is one step on the host: no other call of the bot runs between its read and its write. They
+need a host that runs zaun:bot 1.1 (zaun-host 0.10.0 or newer).
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+const uses = client.storage.increment('uses:/ping');                    // bigint
+const took = client.storage.compareAndSet('lock:daily', null, new Uint8Array([1])); // claim once
+client.storage.setExpiring('cooldown:M1', new Uint8Array(), 30_000);    // gone in 30 s
+client.storage.updateJSON<number>('score:M1', (n) => (n ?? 0) + 5);   // compare-and-set, retried
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+use zaun_bot::raw::storage;
+
+let uses = storage::increment("uses:/ping", 1)?;
+let took = storage::compare_and_set("lock:daily", None, Some(b"1"))?; // claim once
+storage::set_expiring("cooldown:M1", b"", 30_000)?;                    // gone in 30 s
+```
+
+</TabItem>
+</Tabs>
+
 ## Timers (`timers`)
 
 <Tabs syncKey="lang">
 <TabItem label="TypeScript">
 
 ```ts
-const id = bot.timers.after(60_000, 'reminder:42');  // once, in 60 s
-const tick = bot.timers.every(3_600_000, 'hourly');  // repeating, at least every second
-bot.timers.cancel(id);
-bot.on('timer', ({ id, tag }) => bot.log.info('timer', id, tag));
+const id = client.timers.after(60_000, 'reminder:42');  // once, in 60 s
+const tick = client.timers.every(3_600_000, 'hourly');  // repeating, at least every second
+client.timers.cancel(id);
+client.on('timer', ({ id, tag }) => client.log.info('timer', id, tag));
 ```
 
 `setTimeout` and `setInterval` never fire in a bot: nothing runs between calls. Use these timers.
@@ -61,20 +127,78 @@ bot.on('timer', ({ id, tag }) => bot.log.info('timer', id, tag));
 <TabItem label="Rust">
 
 ```rust
-use zaun_bot::timers;
+use zaun_bot::raw::timers;
 
 let id = timers::after(60_000, "reminder:42")?;  // once, in 60 s
 let tick = timers::every(3_600_000, "hourly")?;  // repeating, at least every second
 timers::cancel(id);
 ```
 
-`Bot::on_timer(id, tag)` runs when one fires.
+`EventHandler::timer(ctx, id, tag)` runs when one fires.
 
 </TabItem>
 </Tabs>
 
-Timers don't survive a restart: store what matters and arm timers again when the bot starts (in
-`init`/`ready` in TypeScript, in `commands()` in Rust).
+Timers don't survive a restart. `Scheduler` keeps named timers with a payload in storage and arms
+them again when the bot starts (`restore()`, in the `init` event in TypeScript and in `start` in
+Rust). Timers that came due while the bot was down fire right away. It needs both `timers` and
+`storage_bytes`.
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+import { Scheduler } from '@zaun/bot';
+
+const reminders = new Scheduler();                      // kept in storage under "~timers:"
+
+client.on('init', () => { reminders.restore(); });      // every start: re-arm what is stored
+
+reminders.schedule('r:42', 10 * 60_000, { channel: 'CHANNEL_ID', text: 'Stand up!' });
+
+client.on('timer', async (event) => {
+  const fired = reminders.fired<{ channel: string; text: string }>(event);
+  if (!fired) return;                                   // not one of the scheduler's
+  const channel = await client.channels.fetch(fired.payload.channel);
+  if (channel?.isTextBased()) await channel.send(fired.payload.text);
+});
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+use std::time::Duration;
+use zaun_bot::prelude::*;
+use zaun_bot::Scheduler;
+
+#[derive(Default)]
+struct Reminders {
+    timers: Scheduler,                           // kept in storage under "~timers:"
+}
+
+impl EventHandler for Reminders {
+    fn start(&mut self, _: &Context, _: &Config) -> Result {
+        self.timers.restore()?;                  // every start: re-arm what is stored
+        Ok(())
+    }
+
+    fn timer(&mut self, ctx: &Context, id: u64, tag: String) -> Result {
+        if let Some(fired) = self.timers.fired(id, &tag)
+            && let Some((channel, text)) = fired.payload.split_once('\n')
+        {
+            ctx.channel(channel).send(text)?;
+        }
+        Ok(())
+    }
+}
+
+// In a handler:
+self.timers.schedule("r:42", Duration::from_secs(600), &format!("{channel}\n{text}"))?;
+```
+
+</TabItem>
+</Tabs>
 
 ## HTTP (`network`)
 
@@ -82,7 +206,7 @@ Timers don't survive a restart: store what matters and arm timers again when the
 <TabItem label="TypeScript">
 
 ```ts
-const res = bot.http.fetch('https://api.open-meteo.com/v1/forecast?latitude=30&longitude=31', { timeoutMs: 5_000 });
+const res = client.http.fetch('https://api.open-meteo.com/v1/forecast?latitude=30&longitude=31', { timeoutMs: 5_000 });
 const forecast = res.json<{ current?: unknown }>();   // HttpError (kind 'not-granted', …) when refused
 ```
 
@@ -92,7 +216,7 @@ There is no global `fetch` in a bot; this is the only way out.
 <TabItem label="Rust">
 
 ```rust
-use zaun_bot::http::{fetch, Request};
+use zaun_bot::raw::http::{fetch, Request};
 
 let res = fetch(&Request {
     method: "GET".into(),
@@ -100,19 +224,66 @@ let res = fetch(&Request {
     headers: vec![],
     body: None,
     timeout_ms: Some(5_000),
-})?;
+}).map_err(|e| Error::user(format!("The weather service did not answer ({e:?}).")))?;
+let body = String::from_utf8_lossy(&res.body);
 ```
+
+HTTP has no object layer in Rust: `zaun_bot::raw::http` is the API.
 
 </TabItem>
 </Tabs>
 
-- Only `https://` URLs, to hosts in both the bot's grant and the operator's ceiling.
+- Only `https://` URLs, to hosts in both the bot's grant and the operator's ceiling (`local_network`,
+  below, is the one exception).
 - The host resolves the name and **refuses loopback, private, link-local and reserved addresses**, so
   a bot can't reach the host's own network.
 - Requests leave from the host: **the remote server learns the host's IP address**, never a
   member's. Owners see the list of hosts on the bot card before granting it.
-- Responses are limited in size (4 MiB) and time.
-- Bots have no sockets: this is the only way out.
+- Responses are limited in size (4 MiB) and time (`too-large`, `timeout`).
+- Bots have no sockets and no outbound WebSockets: this is the only way out.
+
+On a host that runs zaun:bot 1.1 (zaun-host 0.10.0 or newer), a bot can also read a response in
+pieces, for server-sent events, long polls and large bodies: `client.http.stream(url)` in
+TypeScript (async-iterable, with `text()` and `lines()`), and `raw::http::fetch_stream`,
+`read_stream` and `close_stream` in Rust. At most 4 streams are open at once.
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+const events = client.http.stream('https://example.com/events', { headers: { accept: 'text/event-stream' } });
+for await (const line of events.lines()) handle(line);
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+use zaun_bot::raw::http::{close_stream, fetch_stream, read_stream};
+```
+
+Open the stream with `fetch_stream(&request)`, read up to `max_bytes` with
+`read_stream(id, max_bytes, wait_ms)` (`None` when the body ended), and `close_stream(id)` to stop
+early.
+
+</TabItem>
+</Tabs>
+
+### A server next to the host (`local_network`)
+
+A helper the operator runs beside the host (a media resolver, a speech service) is on a loopback or
+private address, which `network` always refuses. The `local_network` capability names exact
+`host:port` addresses instead, and those may use plain `http://`:
+
+```toml
+[capabilities]
+local_network = ["127.0.0.1:8787"]
+```
+
+Only the operator can allow it: the address must also be in the operator's ceiling, and most hosts
+allow none. A request outside the grant fails with `not-granted`. Make the address a
+[setting](/guide/bots/manifest-and-grants/) rather than hard-coding it, and handle the refusal. The
+[music example](/examples/music/) does both.
 
 :::note[State can vanish]
 A bot instance may restart at any time (an update, a crash, a host restart). Keep anything that must

@@ -1,0 +1,151 @@
+---
+title: "Members and the member cache"
+description: "Tell people from bots, read names and check roles from the SDK's built-in member cache, often with no host call."
+sidebar:
+  order: 10.5
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+A bot often needs to know about the member behind an event: is the author a bot, what is their
+name, do they hold a role. Both SDKs answer that from a **built-in member cache**, so a bot needs
+no cache of its own and, on a newer host, no host call at all.
+
+:::note[Versions]
+The member cache comes with zaun-bot 0.9 (`@zaun/bot` and the `zaun-bot` crate). Pin **0.9.1**,
+not 0.9.0: in 0.9.0, a Rust bot's own `cargo test` fails to link. The Rust crate needs Rust 1.95 or
+newer. The zero-call path needs zaun-host after 0.11.0; older hosts get one cached lookup per
+member instead.
+:::
+
+## Telling people from bots
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+import { Client } from '@zaun/bot';
+
+const client = new Client();
+const MOD_ROLE = 'ROLE_ID';
+
+client.on('messageCreate', async (message) => {
+  if (message.author.bot) return; // bots never count
+  const members = client.community.members;
+  if (members.hasRole(message.author.id, MOD_ROLE)) { /* … */ }
+  const name = members.displayName(message.author.id) ?? 'someone';
+  await message.reply(`Thanks, ${name}.`);
+});
+
+export default client;
+```
+
+`message.author.bot` is right even for a member the bot has never seen: it knows from the event,
+or asks the host once. Before 0.9 it answered `false` for a member the bot had not seen.
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+use zaun_bot::prelude::*;
+
+const MOD_ROLE: &str = "ROLE_ID";
+
+#[derive(Default)]
+struct Counter;
+
+impl EventHandler for Counter {
+    fn message_create(&mut self, ctx: &Context, msg: Message) -> Result {
+        if msg.author().is_bot() {
+            return Ok(()); // bots never count
+        }
+        if msg.author().has_role(MOD_ROLE) { /* … */ }
+        let name = ctx.members().display_name(&msg.author_id).unwrap_or_default();
+        msg.reply(format!("Thanks, {name}."))?;
+        Ok(())
+    }
+}
+
+export_bot!(Counter);
+```
+
+`ctx.members()` returns the bot's `MemberCache`. `msg.author()` and `reaction.member()` return a
+`MemberRef`, a handle on one member that answers the same questions.
+
+</TabItem>
+</Tabs>
+
+## Where the answers come from
+
+1. **The event itself** (zaun-host after 0.11.0, which runs zaun:bot 1.2). The host hands the bot
+   each message's author and each reaction's member with the event: member id, bot id for bots,
+   display name and roles, what every member sees beside a message. It needs no capability. The
+   SDK keeps them in the cache before your handler runs, so `message.author.bot` /
+   `msg.author().is_bot()` makes **no host call**.
+2. **What the bot saw.** Member events (`members` group), interactions (the invoker, and the
+   members a command or select resolved) and fetches fill the cache too, and role deletions are
+   applied to it.
+3. **The host, once.** On a miss, the cache asks the host for the member once. For a member the
+   bot has not seen, that needs the **`members` capability**. A refusal is remembered as
+   "unknown" until the entry expires, so a bot without `members` doesn't ask again on every
+   message. Unknown counts as a person.
+
+On an older host, step 1 is skipped: the first question about each member costs one lookup, then
+the cache answers.
+
+## Freshness and size
+
+- At most **5 000** members are kept; the least recently used go first.
+- An entry is trusted for **10 minutes** after the host last vouched for it (an event, an
+  interaction or a fetch). After that, the display name, roles, permissions and `fetch` ask the
+  host again.
+- Whether a member is a bot never changes, so that answer comes from an entry of any age.
+- A new connection (`ready`) empties the cache.
+
+Change the limits in the client's options (TypeScript) or in `start` (Rust):
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+import { Client } from '@zaun/bot';
+
+const client = new Client({ cache: { members: 20_000, memberTtl: 60_000 } });
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+fn start(&mut self, ctx: &Context, _: &Config) -> Result {
+    ctx.members().configure(20_000, 60_000); // capacity, ttl in ms
+    Ok(())
+}
+```
+
+</TabItem>
+</Tabs>
+
+## The calls
+
+| Need | TypeScript (`client.community.members`) | Rust (`ctx.members()`, or a `MemberRef`) |
+|---|---|---|
+| Bot or person | `isBot(id)`, `message.author.bot` | `is_bot(id)`, `msg.author().is_bot()`, `reaction.member().is_bot()` |
+| Display name | `displayName(id)` (`null` when unknown) | `display_name(id)` (`None` when unknown) |
+| Holds a role | `hasRole(id, roleId)` | `has_role(id, role_id)` |
+| What the roles grant | `permissionsOf(id)` | `permissions(id)` |
+| What is known, no host call | `summary(id)` | `summary(id)`, `get(id)` (a whole member, while trusted) |
+| The whole member | `fetch(id)` (cached while trusted; `fetch(id, { force: true })` asks the host) | `fetch(id)` (cached while trusted) |
+| Forget | `forget(id)` | `forget(id)`, `clear()` |
+
+The permissions answer is an **estimate** from the member's roles: it doesn't know about the
+owner, channel overrides or timeouts. For the host's own answer, use
+`member.permissionsIn(channel)` (TypeScript) or `member.permissions_in(Some(channel_id))` (Rust;
+`None` for community-wide). Those are host calls and need a host that runs zaun:bot 1.1
+(zaun-host 0.10.0 or newer). The host checks every call the bot makes anyway.
+
+## In tests
+
+In Rust's native tests (`zaun_bot::testing`), the lookup on a miss shows up as a
+`community.get_member` call. To make an author a bot, queue a member with `bot_id: Some(..)` for
+it with `testing::answer`.

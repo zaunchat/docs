@@ -24,15 +24,15 @@ without an activity.
 <TabItem label="TypeScript">
 
 ```ts
-import { Activity, Bot } from '@zaun/bot';
+import { Activity, Client } from '@zaun/bot';
 
-const bot = new Bot();
+const client = new Client();
 
-bot.on('init', () =>
-  bot.presence.set('online', Activity.listening('lofi radio').setState('ChilledCow')),
+client.on('init', () =>
+  client.presence.set('online', Activity.listening('lofi radio').setState('ChilledCow')),
 );
 
-export const { init, onEvent, onInteraction, onAutocomplete, onTimer, onVoiceEvent } = bot.exports();
+export default client;
 ```
 
 </TabItem>
@@ -45,9 +45,10 @@ use zaun_bot::presence;
 #[derive(Default)]
 struct Dj;
 
-impl Bot for Dj {
-    fn on_start(&mut self, _: &Config) {
+impl EventHandler for Dj {
+    fn start(&mut self, _: &Context, _: &Config) -> Result {
         presence::set(Status::Online, Activity::listening("lofi radio").state("ChilledCow"));
+        Ok(())
     }
 }
 
@@ -57,7 +58,7 @@ export_bot!(Dj);
 </TabItem>
 </Tabs>
 
-`init` (TypeScript) and `on_start` (Rust) run each time the instance starts, before its commands
+`init` (TypeScript) and `start` (Rust) run each time the instance starts, before its commands
 register. The [ping example](/examples/ping/) shows "Listening to /ping" this way.
 
 ### Statuses
@@ -109,7 +110,7 @@ Add a second and third line with `.details(..)` and `.state(..)`, and an elapsed
 A streaming link is `https://` only, and a member's app opens it only after the member confirms.
 Activities carry no pictures and no other links, so showing one never makes an app fetch anything.
 
-To clear the activity, set the status alone: `bot.presence.set('online')` in TypeScript,
+To clear the activity, set the status alone: `client.presence.set('online')` in TypeScript,
 `presence::set(Status::Online, None)` in Rust.
 
 ## Changing it from a handler
@@ -120,26 +121,26 @@ A bot can change its presence at any time: when a command runs, when a track sta
 <TabItem label="TypeScript">
 
 ```ts
-import { Activity, Bot, SlashCommandBuilder } from '@zaun/bot';
+import { Activity, Client, SlashCommandBuilder } from '@zaun/bot';
 
-const bot = new Bot();
+const client = new Client();
 
-bot.command(
+client.commands.add(
   new SlashCommandBuilder().setName('focus').setDescription('Do not disturb for a while'),
-  (interaction) => {
-    bot.presence.set('dnd', Activity.custom('Focusing').setEmoji('🎧'));
-    interaction.reply('Do not disturb is on.');
+  async (interaction) => {
+    client.presence.set('dnd', Activity.custom('Focusing').setEmoji('🎧'));
+    await interaction.reply('Do not disturb is on.');
   },
 );
 
-bot.on('trackStart', (title) => bot.presence.set('online', Activity.listening(title ?? 'music')));
-bot.on('trackEnd', () => bot.presence.set('online'));
+client.on('trackStart', (title) => client.presence.set('online', Activity.listening(title ?? 'music')));
+client.on('trackEnd', () => client.presence.set('online'));
 
-export const { init, onEvent, onInteraction, onAutocomplete, onTimer, onVoiceEvent } = bot.exports();
+export default client;
 ```
 
-`bot.presence` works everywhere. In an event listener, `ctx.setPresence(status, activity?)` and
-`ctx.setStatusText(text)` do the same.
+`client.presence` works everywhere. `client.user.setPresence(..)` and `setActivity(..)` set the
+same status and activity, in another shape.
 
 </TabItem>
 <TabItem label="Rust">
@@ -150,24 +151,27 @@ use zaun_bot::prelude::*;
 #[derive(Default)]
 struct Focus;
 
-impl Bot for Focus {
-    fn commands(&mut self, _: &Config) -> Vec<ApplicationCommand> {
-        vec![SlashCommand::new("focus", "Do not disturb for a while").build()]
+impl EventHandler for Focus {
+    fn commands(&mut self, _: &Config) -> Vec<CreateCommand> {
+        vec![CreateCommand::new("focus", "Do not disturb for a while")]
     }
 
-    fn on_command(&mut self, ctx: Context, command: CommandData) {
-        if command.name == "focus" {
-            ctx.set_presence(Status::Dnd, Activity::custom("Focusing").emoji("🎧"));
-            let _ = ctx.reply("Do not disturb is on.");
+    fn interaction_create(&mut self, _: &Context, interaction: Interaction) -> Result {
+        if let Interaction::Command(cmd) = interaction
+            && cmd.name() == "focus"
+        {
+            zaun_bot::presence::set(Status::Dnd, Activity::custom("Focusing").emoji("🎧"));
+            cmd.reply("Do not disturb is on.")?;
         }
+        Ok(())
     }
 }
 
 export_bot!(Focus);
 ```
 
-`zaun_bot::presence::set` works everywhere, including event handlers. In an interaction handler,
-`ctx.set_presence(status, activity)` and `ctx.set_status_text(text)` do the same.
+`zaun_bot::presence::set` works in every handler. An interaction's
+`context().set_presence(status, activity)` and `context().set_status_text(text)` do the same.
 
 </TabItem>
 </Tabs>
@@ -183,9 +187,9 @@ call replaces one that has not gone out yet, so the latest always wins.
 <TabItem label="TypeScript">
 
 ```ts
-bot.presence.setStatusText('Type /play');          // kept until changed
-bot.presence.setStatus('Back soon', '☕', until);   // text, emoji, and when the host clears it
-bot.presence.clearStatus();
+client.presence.setStatusText('Type /play');          // kept until changed
+client.presence.setStatus('Back soon', '☕', until);   // text, emoji, and when the host clears it
+client.presence.clearStatus();
 ```
 
 </TabItem>
@@ -222,14 +226,23 @@ presence = true   # receive other members' status and activity
 <TabItem label="TypeScript">
 
 ```ts
-bot.on('presenceUpdate', (p, ctx) => {
-  // p: { memberId, status, activity? }
-  if (ctx.isMe(p.memberId)) return;
-  if (p.activity?.kind === 'listening') {
-    bot.log.info(`${p.memberId} is listening to ${p.activity.name}`);
+import { ActivityType, Client } from '@zaun/bot';
+
+const client = new Client();
+
+client.on('presenceUpdate', (oldPresence, presence) => {
+  if (presence.userId === client.user?.id) return;
+  const activity = presence.activities[0]; // zero or one
+  if (activity?.type === ActivityType.Listening) {
+    client.log.info(`${presence.userId} is listening to ${activity.name}`);
   }
 });
 ```
+
+`oldPresence` is the copy the bot had before, or `null`. A `Presence` has `userId`, `status` and
+`activities`, a list of zero or one: `type` (an `ActivityType`: `Playing`, `Streaming`,
+`Listening`, `Watching`, `Custom` or `Competing`), `name`, `details`, `state`, `url`
+(streaming), `emoji` (custom) and `createdTimestamp`.
 
 </TabItem>
 <TabItem label="Rust">
@@ -237,34 +250,64 @@ bot.on('presenceUpdate', (p, ctx) => {
 ```rust
 use zaun_bot::prelude::*;
 use zaun_bot::presence::ActivityType;
-use zaun_bot::types::Presence;
 
 #[derive(Default)]
 struct Watcher;
 
-impl Bot for Watcher {
-    fn on_presence_update(&mut self, ctx: EventContext, p: Presence) {
+impl EventHandler for Watcher {
+    fn presence_update(&mut self, ctx: &Context, p: Presence) -> Result {
         if ctx.is_me(&p.member_id) {
-            return;
+            return Ok(());
         }
         if let Some(a) = p.activity.filter(|a| a.kind == ActivityType::Listening) {
-            log_info!("{} is listening to {}", p.member_id, a.name);
+            ctx.log().info(format!("{} is listening to {}", p.member_id, a.name));
         }
+        Ok(())
     }
 }
 
 export_bot!(Watcher);
 ```
 
+A `Presence` has `member_id`, `status` and an optional `activity` with the same fields a bot
+sets: `kind` (`Playing`, `Streaming`, `Listening`, `Watching`, `Competing` or `Custom`), `name`,
+and optionally `details`, `state`, `url` (streaming), `started_at` and `emoji` (custom).
+
 </TabItem>
 </Tabs>
 
 `status` is `online`, `idle`, `dnd` or `offline`: invisible members arrive as `offline`, with no
-activity. The activity has the same fields a bot sets: `kind` (`playing`, `streaming`,
-`listening`, `watching`, `competing` or `custom`), `name`, and optionally `details`, `state`,
-`url` (streaming), `startedAt` / `started_at` and `emoji` (custom).
+activity.
 
-Other members' custom status text is not part of what a bot receives.
+### Reading presence now
+
+Events tell a bot about changes. To read the current state, on a host that runs zaun:bot 1.1
+(zaun-host 0.10.0 or newer), with the same `presence` capability:
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+const one = await client.community.presences.fetch(member); // that member's presence
+const all = await client.community.presences.fetch();       // everyone the host has, offline left out
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+let one = member.presence()?;                 // that member's presence
+let all = ctx.community().presences()?;       // everyone the host has, offline left out
+```
+
+</TabItem>
+</Tabs>
+
+A member with no presence on the host reads as `offline`. Mind the names: `presence` sets the
+bot's own, `presences` reads members'.
+
+Other members' custom status text is not part of their presence. It is on the member record:
+`member.customStatus` in TypeScript, `status_text` and `status_emoji` in Rust.
 
 ## Limits
 

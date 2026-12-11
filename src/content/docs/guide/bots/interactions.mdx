@@ -10,35 +10,29 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 An **interaction** is a member using one of the bot's commands, clicking a component on one of its
 messages, typing in an autocomplete option, or submitting its modal.
 
-| `type` | Interaction | TypeScript | Rust |
+| `type` | Interaction | TypeScript | Rust (`interaction_create`) |
 |---|---|---|---|
-| 2 | application command | `bot.command(builder, execute)` | `on_command` |
-| 3 | message component | `bot.component(customId, handler)` | `on_component` |
-| 4 | autocomplete | the third argument of `bot.command`; `interaction.respond(choices)` | `on_autocomplete` (return the choices) |
-| 5 | modal submit | `bot.modal(customId, handler)` | `on_modal` |
+| 2 | application command | `client.commands.add(builder, execute)` | `Interaction::Command(cmd)` |
+| 3 | message component | `client.components.add(customId, handler)` | `Interaction::Button(click)`, `Interaction::Select(pick)` |
+| 4 | autocomplete | `{ autocomplete }` in the third argument of `client.commands.add`; `interaction.respond(choices)` | `Interaction::Autocomplete(a)`; `a.respond(choices)` |
+| 5 | modal submit | `client.modals.add(customId, handler)` | `Interaction::Modal(form)` |
 
-In TypeScript, `bot.on('interactionCreate', …)` also sees every interaction. A custom id ending
-in `:` matches as a prefix (`'vote:'` matches `'vote:yes'`); a `RegExp` or a function works too.
-
-## The first answer: within 3 seconds
-
-| Callback `type` | TypeScript | Rust | Allowed for | Effect |
-|---|---|---|---|---|
-| 4 | `reply(..)`, `reply({ ephemeral: true, .. })` | `reply`, `reply_ephemeral` | command, component, modal | a message in the channel, or one only the invoker sees |
-| 5 | `deferReply({ ephemeral? })` | `defer(ephemeral)` | command, component, modal | "thinking…", finished later with an edit |
-| 6 | `deferUpdate()` | `defer_update` | component, modal opened from a component | nothing visible yet |
-| 7 | `update(..)` | `update_message` | component, modal opened from a component | replaces the clicked message (it must be the bot's) |
-| 8 | `respond(choices)` | return from `on_autocomplete` | autocomplete | up to 25 suggestions |
-| 9 | `showModal(modal)` | `show_modal` | command, component | opens a form |
+In TypeScript, `client.on('interactionCreate', …)` also sees every interaction. A custom id
+ending in `:` matches as a prefix (`'vote:'` matches `'vote:yes'`); a `RegExp` or a function
+works too. In Rust, match on `custom_id()` yourself.
 
 <Tabs syncKey="lang">
 <TabItem label="TypeScript">
 
 ```ts
-bot.command(new SlashCommandBuilder().setName('report').setDescription('Build a report'), async (interaction) => {
-  interaction.deferReply();                  // "thinking…"
-  const result = buildReport();              // slow work
-  interaction.editReply(result);             // replaces the thinking state
+client.components.add('vote:', async (interaction) => {
+  if (!interaction.isButton()) throw new UserError('Use the buttons.');
+  await interaction.update({ content: `You chose ${interaction.customId.slice(5)}.`, components: [] });
+});
+
+client.modals.add('feedback', async (interaction) => {
+  const subject = interaction.fields.getTextInputValue('subject');
+  await interaction.reply({ content: `Thanks: ${subject}`, ephemeral: true });
 });
 ```
 
@@ -46,10 +40,54 @@ bot.command(new SlashCommandBuilder().setName('report').setDescription('Build a 
 <TabItem label="Rust">
 
 ```rust
-fn on_command(&mut self, ctx: Context, cmd: CommandData) {
-    let _ = ctx.defer(false);              // "thinking…"
-    let result = slow_work(&cmd);
-    let _ = ctx.edit_original(result);     // replaces the thinking state
+fn interaction_create(&mut self, _: &Context, interaction: Interaction) -> Result {
+    match interaction {
+        Interaction::Button(click) if click.custom_id().starts_with("vote:") => {
+            click.update(CreateMessage::new().content(format!("You chose {}.", &click.custom_id()[5..])))?;
+        }
+        Interaction::Modal(form) if form.custom_id() == "feedback" => {
+            let subject = form.value("subject").unwrap_or_default();
+            form.reply(CreateReply::new().content(format!("Thanks: {subject}")).ephemeral(true))?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+```
+
+</TabItem>
+</Tabs>
+
+## The first answer: within 3 seconds
+
+| Callback `type` | TypeScript | Rust | Allowed for | Effect |
+|---|---|---|---|---|
+| 4 | `reply(..)`, `reply({ ephemeral: true, .. })` | `reply(..)`, with `CreateReply::new()..ephemeral(true)` for the invoker only | command, component, modal | a message in the channel, or one only the invoker sees |
+| 5 | `deferReply({ ephemeral? })` | `defer()`, `defer_ephemeral()` | command, component, modal | "thinking…", finished later with an edit |
+| 6 | `deferUpdate()` | `defer_update()` | component, modal opened from a component | nothing visible yet |
+| 7 | `update(..)` | `update(..)` | component, modal opened from a component | replaces the clicked message (it must be the bot's) |
+| 8 | `respond(choices)` | `respond(choices)` | autocomplete | up to 25 suggestions |
+| 9 | `showModal(modal)` | `show_modal(..)` | command, component | opens a form |
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+client.commands.add(new SlashCommandBuilder().setName('report').setDescription('Build a report'), async (interaction) => {
+  await interaction.deferReply();            // "thinking…"
+  const result = buildReport();              // slow work
+  await interaction.editReply(result);       // replaces the thinking state
+});
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+Interaction::Command(cmd) if cmd.name() == "report" => {
+    cmd.defer()?;                    // "thinking…"
+    let result = build_report();     // slow work
+    cmd.edit_reply(result)?;         // replaces the thinking state
 }
 ```
 
@@ -60,39 +98,66 @@ fn on_command(&mut self, ctx: Context, cmd: CommandData) {
 
 | TypeScript | Rust | Does |
 |---|---|---|
-| `followUp(..)` | `followup(..)` | up to 10 more messages (ephemeral or not) |
-| `editReply(..)` | `edit_original(..)` | replaces the first answer |
-| `deleteReply()` | `delete_original()` | removes it |
+| `followUp(..)` | `follow_up(..)` | up to 10 more messages (ephemeral or not) |
+| `editReply(..)` | `edit_reply(..)` | replaces the first answer |
+| `deleteReply()` | `delete_reply()` | removes it |
 
 If no answer arrives in time, the invoker sees "the bot did not respond". The runtime sends a
-deferral by itself at 2.5 s while your handler is still running, so in practice that happens only
-when the bot crashes.
+deferral by itself when the bot has not answered 2.5 s after the interaction reached it, so in
+practice that happens only when the bot crashes. A later message still lands on that deferral,
+but a later modal is refused: show a modal first thing in the handler.
 
 ## Ephemeral replies
 
-An ephemeral reply (`reply({ content, ephemeral: true })` in TypeScript, `ctx.reply_ephemeral(..)`
-in Rust) reaches only the invoker. It is never stored in the channel and disappears with the
-interaction (15 minutes). Use it for confirmations, errors and private results.
+An ephemeral reply (`reply({ content, ephemeral: true })` in TypeScript,
+`cmd.reply(CreateReply::new().content(..).ephemeral(true))` in Rust) reaches only the invoker. It
+is never stored in the channel and disappears with the interaction (15 minutes). Use it for
+confirmations, errors and private results.
 
 ## What a handler receives
 
-The interaction carries its id, the channel, the invoker (`interaction.member`, and
-`interaction.userId` in TypeScript), the bot's effective permissions in the channel, the invoker's
-locale when known, and for components the message holding the component. The data:
+The interaction carries its id, the channel, the invoker (`interaction.member` and
+`interaction.user` in TypeScript, `member()` in Rust), the bot's effective permissions in the
+channel (`appPermissions`, `app_permissions()`), the invoker's locale when known (`locale`,
+`locale()`), and for components the message holding the component (`message`, `message()`).
+The data:
 
 - **Commands:** name, sub-command path, options (validated), resolved members, channels, roles
   and attachments, and the target of user and message commands (`targetMember`, `targetMessage`
-  in TypeScript; `target_id` in Rust).
-- **Components:** `customId` and, for selects, the chosen `values`.
-- **Modals:** the modal's `customId` and each input (`interaction.fields.getTextInputValue('subject')`
-  in TypeScript, `modal.text("subject")` in Rust).
+  in TypeScript; `target_id()` in Rust).
+- **Components:** the custom id (`customId`, `custom_id()`) and, for selects, the chosen values
+  (`values`, `values()`).
+- **Modals:** the modal's custom id and each input (`interaction.fields.getTextInputValue('subject')`
+  in TypeScript, `form.value("subject")` in Rust).
 
 In TypeScript the type guards `isChatInputCommand()`, `isUserContextMenuCommand()`,
 `isMessageContextMenuCommand()`, `isButton()`, `isStringSelectMenu()`, `isModalSubmit()` and
 `isAutocomplete()` narrow the type.
 
-In TypeScript, a handler that throws is logged and emitted as `error`, and the invoker gets an
-ephemeral "Something went wrong."
+## Errors
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+`throw new UserError('Pick a text channel.')` in a handler answers the invoker privately with
+those words. Any other error answers "Something went wrong." (or a plain sentence for a host
+refusal), and is logged and emitted as `error`.
+
+</TabItem>
+<TabItem label="Rust">
+
+An `Err` from `interaction_create` answers the invoker privately with its sentence: host
+refusals in plain words, and `Error::user("…")` (or a plain `&str`) for your own:
+
+```rust
+let city = cmd.get::<String>("city").ok_or("Pick a city.")?;
+if city.len() > 40 {
+    return Err(Error::user("That name is too long."));
+}
+```
+
+</TabItem>
+</Tabs>
 
 ## Security
 

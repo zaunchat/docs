@@ -18,26 +18,25 @@ Source in zaun-bot: [`examples/ts/feedback-modal`](https://github.com/zaunchat/z
 
 ```ts title="src/index.ts"
 // `/feedback` opens a form; the answer is thanked privately and posted to the channel.
-import { Bot, EmbedBuilder, ModalBuilder, SlashCommandBuilder, TextInputBuilder, TextInputStyle } from '@zaun/bot';
+import { Client, EmbedBuilder, ModalBuilder, SlashCommandBuilder, TextInputBuilder, TextInputStyle } from '@zaun/bot';
 
-const bot = new Bot();
+const client = new Client();
 
-bot.command(new SlashCommandBuilder().setName('feedback').setDescription('Send feedback to the moderators'), (interaction) => {
+client.commands.add(new SlashCommandBuilder().setName('feedback').setDescription('Send feedback to the moderators'), (interaction) =>
   interaction.showModal(new ModalBuilder().setCustomId('feedback').setTitle('Feedback')
     .addTextInput('Subject', new TextInputBuilder().setCustomId('subject').setStyle(TextInputStyle.Short).setMinLength(1).setMaxLength(80))
     .addTextInput('What should we know?', new TextInputBuilder().setCustomId('body').setStyle(TextInputStyle.Paragraph)
-      .setMinLength(10).setMaxLength(2000).setPlaceholder('Be specific')));
-});
+      .setMinLength(10).setMaxLength(2000).setPlaceholder('Be specific'))));
 
-bot.modal('feedback', (interaction) => {
+client.modals.add('feedback', async (interaction) => {
   const subject = interaction.fields.getTextInputValue('subject') || '(none)';
   const body = interaction.fields.getTextInputValue('body');
-  interaction.reply({ content: 'Thanks — your feedback was posted.', ephemeral: true });
-  interaction.followUp(new EmbedBuilder().setTitle(`Feedback: ${subject}`).setDescription(body)
+  await interaction.reply({ content: 'Thanks — your feedback was posted.', ephemeral: true });
+  await interaction.followUp(new EmbedBuilder().setTitle(`Feedback: ${subject}`).setDescription(body)
     .setFooter({ text: `from ${interaction.member.displayName}` }));
 });
 
-export const { init, onEvent, onInteraction, onAutocomplete, onTimer, onVoiceEvent } = bot.exports();
+export default client;
 ```
 
 </TabItem>
@@ -51,32 +50,44 @@ use zaun_bot::prelude::*;
 #[derive(Default)]
 struct Feedback;
 
-impl Bot for Feedback {
-    fn commands(&mut self, _: &Config) -> Vec<ApplicationCommand> {
-        vec![SlashCommand::new("feedback", "Send feedback to the moderators").build()]
+impl EventHandler for Feedback {
+    fn commands(&mut self, _: &Config) -> Vec<CreateCommand> {
+        vec![CreateCommand::new(
+            "feedback",
+            "Send feedback to the moderators",
+        )]
     }
 
-    fn on_command(&mut self, ctx: Context, _: CommandData) {
-        let modal = Modal::new("feedback", "Feedback")
-            .input("Subject", TextInput::short("subject").length(1, 80))
-            .input(
-                "What should we know?",
-                TextInput::paragraph("body")
-                    .length(10, 2000)
-                    .placeholder("Be specific"),
-            );
-        let _ = ctx.show_modal(modal);
-    }
-
-    fn on_modal(&mut self, ctx: Context, modal: ModalData) {
-        let subject = modal.text("subject").unwrap_or("(none)");
-        let body = modal.text("body").unwrap_or_default();
-        let _ = ctx.reply_ephemeral("Thanks — your feedback was posted.");
-        let card = EmbedBuilder::new()
-            .title(format!("Feedback: {subject}"))
-            .description(body)
-            .footer(format!("from {}", ctx.member.display_name));
-        let _ = ctx.followup(card);
+    fn interaction_create(&mut self, _: &Context, interaction: Interaction) -> Result {
+        match interaction {
+            Interaction::Command(cmd) if cmd.name() == "feedback" => {
+                let form = CreateModal::new("feedback", "Feedback")
+                    .input("Subject", CreateInputText::short("subject").length(1, 80))
+                    .input(
+                        "What should we know?",
+                        CreateInputText::paragraph("body")
+                            .length(10, 2000)
+                            .placeholder("Be specific"),
+                    );
+                cmd.show_modal(form)?;
+            }
+            Interaction::Modal(form) if form.custom_id() == "feedback" => {
+                let subject = form.value("subject").unwrap_or("(none)");
+                let body = form.value("body").unwrap_or_default();
+                form.reply(
+                    CreateReply::new()
+                        .content("Thanks — your feedback was posted.")
+                        .ephemeral(true),
+                )?;
+                let card = CreateEmbed::new()
+                    .title(format!("Feedback: {subject}"))
+                    .description(body)
+                    .footer(format!("from {}", form.member().display_name));
+                form.follow_up(card)?;
+            }
+            _ => {}
+        }
+        Ok(())
     }
 }
 
@@ -119,11 +130,13 @@ permissions = ["VIEW_CHANNEL", "SEND_MESSAGES", "EMBED_LINKS"]
 
 ## How it works
 
-- The command answers by showing a modal, which counts as the first response.
-- The host checks the submission against the modal (lengths, required inputs) before the modal handler runs.
-- The modal handler answers with an ephemeral reply only the member sees, then a public follow-up embed.
+- The command answers by showing a modal (`interaction.showModal(..)`, `cmd.show_modal(..)`), which counts as the first response. Show it first thing in the handler.
+- The submit comes back as a new interaction with the modal's custom id: `client.modals.add('feedback', ..)` in TypeScript, `Interaction::Modal` in Rust. The host checks it against the modal (lengths, required inputs) before the handler runs.
+- The handler reads the inputs (`interaction.fields.getTextInputValue(..)`, `form.value(..)`), answers with an ephemeral reply only the member sees, then posts a public follow-up embed (`followUp`, `follow_up`).
 
 ## Run it
+
+You need [`zbot`](/guide/bots/quickstart/), and Node.js 22 or newer for TypeScript or Rust 1.95 or newer with the `wasm32-wasip2` target for Rust. The examples use zaun-bot 0.9.1.
 
 <Tabs syncKey="lang">
 <TabItem label="TypeScript">

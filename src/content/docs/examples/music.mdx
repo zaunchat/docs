@@ -1,32 +1,143 @@
 ---
 title: "Music in voice"
-description: "A music bot: /join, /play, /queue, /skip, /pause, /resume, /stop, /leave, and control buttons."
+description: "A music bot: /play by name or URL, a queue you can edit, /nowplaying with a progress bar, /seek, /volume, a test tone, and control buttons."
 sidebar:
   order: 5
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-A complete [voice](/guide/bots/voice-and-music/) bot. The host joins the voice channel as the bot and plays Ogg Opus files or streams from the hosts in its `network` grant.
+A complete [voice](/guide/bots/voice-and-music/) bot. The host joins the voice channel as the bot and plays Opus files or streams from the hosts in its `network` grant. With a media server beside the host, `/play` also takes a song's name.
 
 Source in zaun-bot: [`examples/ts/music`](https://github.com/zaunchat/zaun-bot/tree/main/examples/ts/music) (TypeScript) and [`examples/rust/music`](https://github.com/zaunchat/zaun-bot/tree/main/examples/rust/music) (Rust).
 
 ## The code
 
+The bot is split into one file per group of commands, in both languages.
+
 <Tabs syncKey="lang">
 <TabItem label="TypeScript">
 
+The entry: `/join`, `/play`, the simple commands, the buttons and the events.
+
 ```ts title="src/index.ts"
-// A music bot: `/join` a voice channel, `/play` an https:// Ogg Opus file or stream, `/queue`,
-// `/skip`, `/pause`, `/resume`, `/stop`, `/leave`, and buttons on the now-playing message.
+// A music bot: `/play` a song by name (through the media server beside the host) or an Ogg Opus
+// URL, joining the caller's voice channel when the bot is in none; `/join`, `/queue`, `/skip`,
+// `/pause`, `/resume`, `/stop`, `/leave`; queue control (`/remove`, `/move`, `/shuffle`, `/clear`,
+// `/loop`; queue.ts); `/nowplaying` with a progress bar, `/seek` and `/volume` (player.ts); `/tone`,
+// the low-level audio API (tone.ts); and buttons on the now-playing message. It leaves when
+// everyone else has left.
 //
-// The host fetches and plays the audio in real time; the bot only says what to play. URLs must
-// be in the bot's `network` grant, and the audio must already be Opus: nothing is transcoded.
-import { ActionRowBuilder, Activity, Bot, ButtonBuilder, ButtonStyle, SlashCommandBuilder, ZaunError, type Interaction } from '@zaun/bot';
+// The host fetches and plays the audio in real time; the bot only says what to play. The media
+// server's address is the `media_server` setting (`[config]` in `zaun-bot.toml`); without one, or
+// when the host refuses `local_network`, `/play` takes direct URLs only.
+import { Activity, SlashCommandBuilder, ZaunError, type BaseInteraction } from '@zaun/bot';
+import { act, client, controls, queueText, simple } from './bot.js';
+import { resolve, type Found } from './media.js';
+import './player.js';
+import './queue.js';
+import './tone.js';
 
-const bot = new Bot();
+client.commands.add(
+  new SlashCommandBuilder().setName('join').setDescription('Join a voice channel')
+    .addChannelOption((o) => o.setName('channel').setDescription('A voice channel').setRequired(true)),
+  async (i) => {
+    const channel = i.options.getChannel('channel', true);
+    try {
+      client.voice.join(channel.id);
+    } catch (e) {
+      return i.reply({ content: `Could not join: ${e instanceof ZaunError ? e.code : String(e)}`, ephemeral: true });
+    }
+    return i.reply({ content: 'Joined. 🎶', components: [controls()] });
+  },
+);
 
-const controls = () => new ActionRowBuilder().addComponents(
+/**
+ * Joins the caller's voice channel when the bot is in none. Hosts before WIT 0.2.0 do not say
+ * where the caller is: then the bot asks for `/join`, as it always did.
+ */
+function joinCaller(i: BaseInteraction): void {
+  if (client.voice.state().channel) return;
+  const channel = i.member.voice.channelId;
+  if (!channel) throw new Error('join a voice channel first (or use /join)');
+  client.voice.join(channel);
+}
+
+/** A URL as is, or a search through the media server. */
+function find(song: string, title: string | null): Found {
+  if (/^https?:\/\//.test(song)) return { url: song, title: title ?? song };
+  const server = client.config.get('media_server');
+  if (!server) throw new Error('no media server is set up: give an Ogg Opus URL instead');
+  const found = resolve(server, song);
+  return { url: found.url, title: title ?? found.title };
+}
+
+client.commands.add(
+  new SlashCommandBuilder().setName('play').setDescription('Play now, or queue if something is playing')
+    .addStringOption((o) => o.setName('song').setDescription('A song to search for, or an audio URL').setRequired(true).setMinLength(1).setMaxLength(500))
+    .addStringOption((o) => o.setName('title').setDescription('What to call it').setMinLength(1).setMaxLength(80)),
+  (i) => act(i, () => {
+    let track: Found;
+    try {
+      joinCaller(i);
+      track = find(i.options.getString('song', true), i.options.getString('title'));
+    } catch (e) {
+      return `Could not play: ${e instanceof Error ? e.message : String(e)}.`;
+    }
+    if (client.voice.state().status === 'idle') {
+      client.voice.play(track);
+      return `Playing **${track.title}**`;
+    }
+    return `Queued **${track.title}** (#${client.voice.enqueue(track)})`;
+  }),
+);
+
+simple('queue', 'What is playing and what comes next', queueText);
+simple('skip', 'Skip the current track', () => (client.voice.skip(), 'Skipped.'));
+simple('pause', 'Pause', () => (client.voice.pause(), 'Paused.'));
+simple('resume', 'Resume', () => (client.voice.resume(), 'Resumed.'));
+simple('stop', 'Stop and clear the queue', () => (client.voice.stop(), 'Stopped.'));
+simple('leave', 'Leave the voice channel', () => (client.voice.leave(), 'Bye! 👋'));
+
+client.components.add('music:', (i) => act(i, () => {
+  switch (i.customId) {
+    case 'music:pause': client.voice.pause(); return 'Paused.';
+    case 'music:resume': client.voice.resume(); return 'Resumed.';
+    case 'music:skip': client.voice.skip(); return 'Skipped.';
+    default: client.voice.stop(); return 'Stopped.';
+  }
+}));
+
+// Members see "Listening to <track>" next to the bot while it plays.
+client.on('trackStart', (title) => client.presence.set('online', Activity.listening(title ?? 'music')));
+client.on('trackEnd', () => client.presence.set('online'));
+client.on('trackError', (error) => client.log.warn(`track failed: ${error}`));
+// Everyone else left: stop playing to an empty room.
+client.on('voiceMemberLeave', () => {
+  if (client.voice.state().participants.length === 0) client.voice.leave();
+});
+client.on('voiceEnd', (reason) => {
+  client.presence.set('online');
+  client.log.info(`voice stay ended: ${reason ?? 'left'}`);
+});
+
+// The owner changed a setting: `client.config` already holds the new values.
+client.on('config', (config) => client.log.info(`media server: ${config.get('media_server') ?? 'none'}`));
+
+export default client;
+```
+
+The client and what every command module shares: the buttons, the queue text, private answers.
+
+```ts title="src/bot.ts"
+// The client and what every command module shares: buttons, the queue text, answers.
+import {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, Client, SlashCommandBuilder, ZaunError, type RepliableInteraction,
+} from '@zaun/bot';
+
+export const client = new Client();
+
+export const controls = () => new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId('music:pause').setLabel('Pause').setEmoji('⏸️').setStyle(ButtonStyle.Secondary),
   new ButtonBuilder().setCustomId('music:resume').setLabel('Resume').setEmoji('▶️').setStyle(ButtonStyle.Secondary),
   new ButtonBuilder().setCustomId('music:skip').setLabel('Skip').setEmoji('⏭️').setStyle(ButtonStyle.Primary),
@@ -35,119 +146,511 @@ const controls = () => new ActionRowBuilder().addComponents(
 
 const STATUS = { idle: 'idle', playing: 'playing', paused: 'paused', 'auto-paused': 'waiting for listeners' } as const;
 
-function queueText(): string {
-  const s = bot.voice.state();
-  const lines = [`Now ${STATUS[s.status]}: **${s.current ?? 'nothing'}**`];
+const LOOP = { off: '', track: ' 🔂', queue: ' 🔁' } as const;
+
+/** What is playing and what comes next. */
+export function queueText(): string {
+  const s = client.voice.state();
+  const lines = [`Now ${STATUS[s.status]}: **${s.current ?? 'nothing'}**${LOOP[s.loopMode]}`];
   s.queued.forEach((t, n) => lines.push(`${n + 1}. ${t ?? 'untitled'}`));
   return lines.join('\n');
 }
 
-/** Runs `f`, answering the invoker privately with its result or the host's refusal. */
-function act(i: Interaction, f: () => string): void {
-  if (!i.isRepliable() || !('reply' in i)) return;
+/**
+ * Runs `f`, answering the invoker privately with its result or the host's refusal. `UNSUPPORTED`
+ * is a host that predates the call: say so plainly, nothing else is wrong.
+ */
+export async function act(i: RepliableInteraction, f: () => string, what = 'do that'): Promise<void> {
+  let content: string;
   try {
-    i.reply({ content: f(), ephemeral: true });
+    content = f();
   } catch (e) {
-    i.reply({ content: `Could not do that: ${e instanceof ZaunError ? e.code : String(e)}`, ephemeral: true });
+    content = e instanceof ZaunError && e.isUnsupported() ? `This host can't ${what}.`
+      : `Could not ${what}: ${e instanceof ZaunError ? e.code : String(e)}`;
   }
+  await i.reply({ content, ephemeral: true });
 }
 
-const simple = (name: string, description: string, run: () => string) =>
-  bot.command(new SlashCommandBuilder().setName(name).setDescription(description), (i) => act(i, run));
+/** A command without options that answers privately. */
+export const simple = (name: string, description: string, run: () => string, what?: string) =>
+  client.commands.add(new SlashCommandBuilder().setName(name).setDescription(description), (i) => act(i, run, what));
+```
 
-bot.command(
-  new SlashCommandBuilder().setName('join').setDescription('Join a voice channel')
-    .addChannelOption((o) => o.setName('channel').setDescription('A voice channel').setRequired(true)),
-  (i) => {
-    if (!i.isChatInputCommand()) return;
-    const channel = i.options.getChannel('channel', true);
-    try {
-      bot.voice.join(channel?.channelId ?? '');
-      i.reply({ content: 'Joined. 🎶', components: [controls()] });
-    } catch (e) {
-      i.reply({ content: `Could not join: ${e instanceof ZaunError ? e.code : String(e)}`, ephemeral: true });
+The media server: turns a search into an audio stream.
+
+```ts title="src/media.ts"
+// The media server: a helper the operator runs beside the host (yt-dlp behind a small HTTP API)
+// that turns a search into an audio stream.
+//
+// `GET {media_server}/resolve?q=<query>` answers `200 {"url": "...", "title": "..."}`, or `404`
+// when nothing matches. `url` is an Ogg Opus or WebM Opus stream on the same server, so the
+// bot's `local_network` grant covers both requests.
+import { HttpError } from '@zaun/bot';
+import { client } from './bot.js';
+
+export interface Found {
+  url: string;
+  title: string;
+}
+
+/** Asks the media server at `server` for `query`; throws an `Error` with a readable message. */
+export function resolve(server: string, query: string): Found {
+  let res;
+  try {
+    res = client.http.fetch(`${server.replace(/\/+$/, '')}/resolve?q=${encodeURIComponent(query)}`, {
+      headers: { accept: 'application/json' },
+      timeoutMs: 15_000,
+    });
+  } catch (e) {
+    if (e instanceof HttpError && ['not-granted', 'refused-address', 'invalid-url'].includes(e.kind)) {
+      throw new Error('this host does not let me reach my media server (local_network)');
     }
-  },
-);
-
-bot.command(
-  new SlashCommandBuilder().setName('play').setDescription('Play now, or queue if something is playing')
-    .addStringOption((o) => o.setName('url').setDescription('An https:// Ogg Opus file or stream').setRequired(true).setMinLength(9).setMaxLength(500))
-    .addStringOption((o) => o.setName('title').setDescription('What to call it').setMinLength(1).setMaxLength(80)),
-  (i) => act(i, () => {
-    if (!i.isChatInputCommand()) return '';
-    const url = i.options.getString('url', true) ?? '';
-    const title = i.options.getString('title') ?? url;
-    if (bot.voice.state().status === 'idle') {
-      bot.voice.play({ url, title });
-      return `Playing **${title}**`;
-    }
-    return `Queued **${title}** (#${bot.voice.enqueue({ url, title })})`;
-  }),
-);
-
-simple('queue', 'What is playing and what comes next', queueText);
-simple('skip', 'Skip the current track', () => (bot.voice.skip(), 'Skipped.'));
-simple('pause', 'Pause', () => (bot.voice.pause(), 'Paused.'));
-simple('resume', 'Resume', () => (bot.voice.resume(), 'Resumed.'));
-simple('stop', 'Stop and clear the queue', () => (bot.voice.stop(), 'Stopped.'));
-simple('leave', 'Leave the voice channel', () => (bot.voice.leave(), 'Bye! 👋'));
-
-bot.component('music:', (i) => act(i, () => {
-  switch (i.customId) {
-    case 'music:pause': bot.voice.pause(); return 'Paused.';
-    case 'music:resume': bot.voice.resume(); return 'Resumed.';
-    case 'music:skip': bot.voice.skip(); return 'Skipped.';
-    default: bot.voice.stop(); return 'Stopped.';
+    if (e instanceof HttpError && e.kind === 'timeout') throw new Error('the media server took too long');
+    throw new Error(`the media server failed (${e instanceof HttpError ? e.kind : String(e)})`);
   }
-}));
+  if (res.status === 404) throw new Error(`nothing found for "${query}"`);
+  if (res.status !== 200) throw new Error(`the media server answered ${res.status}`);
+  const body = res.json<{ url?: string; title?: string }>();
+  if (!body.url) throw new Error('the media server sent no url');
+  return { url: body.url, title: body.title ?? query };
+}
+```
 
-// Members see "Listening to <track>" next to the bot while it plays.
-bot.on('trackStart', (title) => bot.presence.set('online', Activity.listening(title ?? 'music')));
-bot.on('trackEnd', () => bot.presence.set('online'));
-bot.on('trackError', (error) => bot.log.warn(`track failed: ${error}`));
-bot.on('voiceEnd', (reason) => {
-  bot.presence.set('online');
-  bot.log.info(`voice stay ended: ${reason ?? 'left'}`);
+`/nowplaying` with a progress bar, `/seek` and `/volume`.
+
+```ts title="src/player.ts"
+// `/nowplaying` with a progress bar, `/seek` and `/volume`. Hosts that cannot seek (or a live
+// stream) or change the volume (no Opus encoder yet) answer `UNSUPPORTED`; the bot says so.
+import { SlashCommandBuilder } from '@zaun/bot';
+import { act, client, controls } from './bot.js';
+
+/** `m:ss`, or `h:mm:ss` from an hour on. */
+export function clock(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+}
+
+/** `1:30`, `90` or `1:02:03` as ms; `null` when it is none of those. */
+function parseClock(text: string): number | null {
+  const parts = text.trim().split(':');
+  if (!parts.every((p) => /^\d+$/.test(p))) return null;
+  return parts.reduce((acc, p) => acc * 60 + Number(p), 0) * 1000;
+}
+
+/** `▬▬▬▬🔘▬▬▬▬▬▬ 1:23 / 3:45`, or `🔴 live · 1:23` without a length. */
+export function progressBar(positionMs: number, durationMs: number | undefined): string {
+  const width = 14;
+  if (!durationMs) return `🔴 live · ${clock(positionMs)}`;
+  const at = Math.min(Math.floor((Math.min(positionMs, durationMs) * width) / durationMs), width - 1);
+  const bar = Array.from({ length: width }, (_, i) => (i === at ? '🔘' : '▬')).join('');
+  return `${bar} ${clock(positionMs)} / ${clock(durationMs)}`;
+}
+
+client.commands.add(new SlashCommandBuilder().setName('nowplaying').setDescription('What is playing, and how far along'), (i) => {
+  const s = client.voice.state();
+  if (s.status === 'idle' || !s.current) return i.reply({ content: 'Nothing is playing.', ephemeral: true });
+  const paused = s.status === 'paused' ? ' (paused)' : '';
+  return i.reply({ content: `🎶 **${s.current}**${paused}\n${progressBar(s.positionMs, s.durationMs)}`, components: [controls()] });
 });
 
-export const { init, onEvent, onInteraction, onAutocomplete, onTimer, onVoiceEvent } = bot.exports();
+client.commands.add(
+  new SlashCommandBuilder().setName('seek').setDescription('Jump within the current track')
+    .addStringOption((o) => o.setName('to').setDescription('Where to jump: 1:30, or seconds').setRequired(true).setMinLength(1).setMaxLength(8)),
+  (i) => act(i, () => {
+    const ms = parseClock(i.options.getString('to', true));
+    if (ms === null) return 'Write the time as 1:30 or as seconds.';
+    client.voice.seek(ms);
+    return `Jumped to ${clock(ms)}.`;
+  }, 'seek in this track (live streams never can)'),
+);
+
+client.commands.add(
+  new SlashCommandBuilder().setName('volume').setDescription('Set the volume')
+    .addIntegerOption((o) => o.setName('percent').setDescription('0 to 200; 100 is normal').setRequired(true).setMinValue(0).setMaxValue(200)),
+  (i) => act(i, () => {
+    const percent = i.options.getInteger('percent', true);
+    client.voice.setVolume(percent);
+    return `Volume ${percent} %. 🔊`;
+  }, 'change the volume yet (it needs an Opus encoder)'),
+);
+```
+
+Queue control: `/remove`, `/move`, `/shuffle`, `/clear`, `/loop`.
+
+```ts title="src/queue.ts"
+// Queue commands: `/remove`, `/move`, `/shuffle`, `/clear`, `/loop`. Hosts without queue control
+// answer `UNSUPPORTED`; the bot says so, and the older commands keep working.
+import { SlashCommandBuilder, ZaunError, type LoopMode } from '@zaun/bot';
+import { act, client, simple } from './bot.js';
+
+const position = (o: import('@zaun/bot').OptionBuilder, name: string, description: string) =>
+  o.setName(name).setDescription(description).setRequired(true).setMinValue(1).setMaxValue(100);
+
+client.commands.add(
+  new SlashCommandBuilder().setName('remove').setDescription('Remove a track from the queue')
+    .addIntegerOption((o) => position(o, 'position', 'Its number in /queue')),
+  (i) => act(i, () => {
+    try {
+      return `Removed **${client.voice.remove(i.options.getInteger('position', true) - 1) ?? 'untitled'}**.`;
+    } catch (e) {
+      if (e instanceof ZaunError && e.code === 'NOT_FOUND') return 'There is no such track in /queue.';
+      throw e;
+    }
+  }, 'edit the queue yet'),
+);
+
+client.commands.add(
+  new SlashCommandBuilder().setName('move').setDescription('Move a track in the queue')
+    .addIntegerOption((o) => position(o, 'from', 'Its number in /queue'))
+    .addIntegerOption((o) => position(o, 'to', 'Its new number')),
+  (i) => act(i, () => {
+    const to = i.options.getInteger('to', true);
+    client.voice.moveTrack(i.options.getInteger('from', true) - 1, to - 1);
+    return `Moved to #${to}.`;
+  }, 'edit the queue yet'),
+);
+
+simple('shuffle', 'Shuffle the queue', () => (client.voice.shuffle(), 'Shuffled. 🔀'), 'shuffle yet');
+simple('clear', 'Empty the queue, keep the current track',
+  () => (client.voice.clearQueue(), 'Queue cleared; the current track plays on.'),
+  'clear the queue yet (use /stop to stop everything)');
+
+const LOOPED: Record<LoopMode, string> = { off: 'Loop off.', track: 'Repeating this track. 🔂', queue: 'Repeating the queue. 🔁' };
+
+client.commands.add(
+  new SlashCommandBuilder().setName('loop').setDescription('Repeat the track or the queue')
+    .addStringOption((o) => o.setName('mode').setDescription('What happens when a track ends').setRequired(true).addChoices(
+      { name: 'Off: go on to the next track', value: 'off' },
+      { name: 'Track: repeat the current track', value: 'track' },
+      { name: 'Queue: requeue each track at the end', value: 'queue' },
+    )),
+  (i) => act(i, () => {
+    const mode = i.options.getString('mode', true) as LoopMode;
+    client.voice.setLoop(mode);
+    return LOOPED[mode] ?? LOOPED.off;
+  }, 'loop yet'),
+);
+```
+
+`/tone`: a test tone through the low-level audio stream.
+
+```ts title="src/tone.ts"
+// `/tone`: a sine wave written sample by sample through the low-level `client.audio` stream, paced by
+// `audioLow` events instead of timers. Hosts without an Opus encoder cannot take PCM and answer
+// `UNSUPPORTED`; the bot says so, and `/play` keeps working.
+import { SlashCommandBuilder } from '@zaun/bot';
+import { act, client } from './bot.js';
+
+const RATE = 48_000;
+/** Samples written per `audioLow`: 0.5 s. */
+const CHUNK = 24_000;
+
+/** The tone being written, if any. */
+let tone: { hz: number; next: number; total: number } | undefined;
+
+/** The next `n` samples (fewer at the end), faded in and out over 10 ms against clicks. */
+function samples(n: number): Int16Array {
+  if (!tone) return new Int16Array();
+  const t = tone;
+  const end = Math.min(t.next + n, t.total);
+  const fade = RATE / 100;
+  const out = new Int16Array(end - t.next);
+  for (let i = t.next; i < end; i++) {
+    const edge = Math.min(i, t.total - 1 - i, fade) / fade;
+    out[i - t.next] = Math.round(Math.sin((2 * Math.PI * t.hz * i) / RATE) * edge * 0.3 * 32767);
+  }
+  t.next = end;
+  return out;
+}
+
+/** Writes the next chunk; closes the stream (after it plays) once everything is written. */
+function feed(): void {
+  if (!tone) return;
+  if (tone.next < tone.total) {
+    try {
+      client.audio.writePcm(samples(CHUNK));
+    } catch {
+      // BUSY: the buffer is full; the next audioLow writes again.
+    }
+  }
+  if (tone.next >= tone.total) client.audio.close();
+}
+
+client.commands.add(
+  new SlashCommandBuilder().setName('tone').setDescription('Play a test tone (the low-level audio API)')
+    .addIntegerOption((o) => o.setName('hz').setDescription('Pitch, 50 to 2000 (default 440)').setMinValue(50).setMaxValue(2000))
+    .addIntegerOption((o) => o.setName('seconds').setDescription('Length, 1 to 10 (default 2)').setMinValue(1).setMaxValue(10)),
+  (i) => act(i, () => {
+    if (!client.voice.state().channel) {
+      const channel = i.member.voice.channelId;
+      if (!channel) return 'Join a voice channel first (or use /join).';
+      client.voice.join(channel);
+    }
+    const hz = i.options.getInteger('hz') ?? 440;
+    const seconds = i.options.getInteger('seconds') ?? 2;
+    client.audio.open({ format: { pcm: { sampleRate: RATE, channels: 1 } }, title: 'Test tone' });
+    tone = { hz, next: 0, total: seconds * RATE };
+    feed();
+    feed();
+    return `Playing ${hz} Hz for ${seconds} s. 🎵`;
+  }, 'encode audio yet (PCM needs an Opus encoder); /play still works'),
+);
+
+// The low-level stream wants more audio, or it closed.
+client.on('audioLow', feed);
+client.on('audioClose', () => {
+  tone = undefined;
+});
 ```
 
 </TabItem>
 <TabItem label="Rust">
 
-```rust title="src/lib.rs"
-//! A music bot: `/join` a voice channel, `/play` an `https://` Ogg Opus file or stream,
-//! `/queue`, `/skip`, `/pause`, `/resume`, `/stop`, `/leave`, and buttons on the
-//! now-playing message.
-//!
-//! The host fetches and plays the audio in real time; the bot only says what to play. URLs
-//! must be in the bot's `network` grant, and the audio must already be Opus (`.opus`, or
-//! `.ogg` holding Opus): nothing is transcoded.
+The bot: `/join`, `/play`, the simple commands, the buttons and the voice events.
 
+```rust title="src/lib.rs"
+//! A music bot: `/play` a song by name (through the media server beside the host) or an Ogg
+//! Opus URL, joining the caller's voice channel when the bot is in none; `/join`, `/queue`,
+//! `/skip`, `/pause`, `/resume`, `/stop`, `/leave`, queue control (`/remove`, `/move`,
+//! `/shuffle`, `/clear`, `/loop`), `/nowplaying` with a progress bar, `/seek`, `/volume`, `/tone` (the low-level audio API), and buttons on the now-playing message. It leaves when
+//! everyone else has left.
+//!
+//! The host fetches and plays the audio in real time; the bot only says what to play. The
+//! media server's address is the `media_server` setting (`[config]` in `zaun-bot.toml`); without
+//! one, or when the host refuses `local_network`, `/play` takes direct URLs only.
+
+mod media;
+mod player;
+mod queue;
+mod tone;
+mod ui;
+
+use ui::{controls, note, queue_text};
 use zaun_bot::prelude::*;
 use zaun_bot::types::OptionKind;
-use zaun_bot::voice::{PlayerStatus, VoiceEvent};
+use zaun_bot::voice::PlayerStatus;
 
 #[derive(Default)]
-struct Music;
+struct Music {
+    /// The `media_server` setting.
+    media: Option<String>,
+    /// A `/tone` still being written.
+    tone: Option<tone::Tone>,
+}
 
-fn controls() -> ActionRow {
-    ActionRow::buttons([
-        Button::secondary("music:pause", "Pause").emoji("⏸️"),
-        Button::secondary("music:resume", "Resume").emoji("▶️"),
-        Button::primary("music:skip", "Skip").emoji("⏭️"),
-        Button::danger("music:stop", "Stop").emoji("⏹️"),
+impl Music {
+    /// A URL as is, or a search through the media server: (url, title).
+    fn find(&self, song: &str, title: Option<&str>) -> Result<(String, String), String> {
+        if song.starts_with("https://") || song.starts_with("http://") {
+            return Ok((song.to_owned(), title.unwrap_or(song).to_owned()));
+        }
+        let Some(server) = &self.media else {
+            return Err("no media server is set up: give an Ogg Opus URL instead".to_owned());
+        };
+        let found = media::resolve(server, song)?;
+        Ok((found.url, title.map_or(found.title, str::to_owned)))
+    }
+
+    fn play(&self, cmd: &CommandInteraction) -> Result {
+        let song = cmd.option("song").string()?;
+        join_caller(cmd)?;
+        let (url, title) = self
+            .find(song, cmd.option("title").string().ok())
+            .map_err(|why| Error::user(format!("Could not play: {why}.")))?;
+        let done = if Voice::state().status == PlayerStatus::Idle {
+            Voice::play_url(&url, Some(&title)).map(|()| format!("Playing **{title}**"))
+        } else {
+            Voice::enqueue_url(&url, Some(&title)).map(|n| format!("Queued **{title}** (#{n})"))
+        };
+        match done {
+            Ok(text) => cmd.reply(CreateMessage::new().content(text).row(controls()))?,
+            Err(e) => return Err(Error::user(format!("Could not play: {}", e.code))),
+        };
+        Ok(())
+    }
+
+    fn command(&mut self, cmd: &CommandInteraction) -> Result {
+        if queue::handle(cmd) || player::handle(cmd) {
+            return Ok(());
+        }
+        match cmd.name() {
+            "join" => {
+                let channel = cmd
+                    .option("channel")
+                    .id()
+                    .map_err(|_| "Pick a voice channel.")?;
+                Voice::join(channel)
+                    .map_err(|e| Error::user(format!("Could not join: {}", e.code)))?;
+                cmd.reply(CreateMessage::new().content("Joined. 🎶").row(controls()))?;
+            }
+            "play" => self.play(cmd)?,
+            "tone" => {
+                join_caller(cmd)?;
+                self.tone = tone::start(cmd);
+            }
+            "queue" => note(cmd, queue_text()),
+            "skip" => {
+                Voice::skip();
+                note(cmd, "Skipped.");
+            }
+            "pause" => {
+                Voice::pause();
+                note(cmd, "Paused.");
+            }
+            "resume" => {
+                Voice::resume();
+                note(cmd, "Resumed.");
+            }
+            "stop" => {
+                Voice::stop();
+                note(cmd, "Stopped, queue cleared.");
+            }
+            "leave" => {
+                Voice::leave();
+                note(cmd, "Bye. 👋");
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+/// Joins the caller's voice channel when the bot is in none. Hosts before WIT 0.2.0 do not
+/// say where the caller is: then the bot asks for `/join`, as it always did.
+fn join_caller(cmd: &CommandInteraction) -> Result {
+    if Voice::state().channel.is_some() {
+        return Ok(());
+    }
+    let Some(channel) = cmd.member().voice().channel_id() else {
+        return Err("Join a voice channel first (or use /join).".into());
+    };
+    Voice::join(channel)
+        .map_err(|e| Error::user(format!("Could not join your channel: {}", e.code)))
+}
+
+impl EventHandler for Music {
+    fn start(&mut self, _: &Context, config: &Config) -> Result {
+        self.media = config.get("media_server").map(str::to_owned);
+        Ok(())
+    }
+
+    fn config_update(&mut self, ctx: &Context, config: &Config) -> Result {
+        self.start(ctx, config)
+    }
+
+    fn commands(&mut self, _: &Config) -> Vec<CreateCommand> {
+        let channel =
+            CreateCommandOption::new(OptionKind::Channel, "channel", "A voice channel").required();
+        let song = CreateCommandOption::string("song", "A song to search for, or an audio URL")
+            .required()
+            .length(1, 500);
+        let title = CreateCommandOption::string("title", "What to call it").length(1, 80);
+        vec![
+            CreateCommand::new("join", "Join a voice channel").option(channel),
+            CreateCommand::new("play", "Play now, or queue if something is playing")
+                .option(song)
+                .option(title),
+            CreateCommand::new("queue", "What is playing and what comes next"),
+            CreateCommand::new("skip", "Skip the current track"),
+            CreateCommand::new("pause", "Pause"),
+            CreateCommand::new("resume", "Resume"),
+            CreateCommand::new("stop", "Stop and clear the queue"),
+            CreateCommand::new("leave", "Leave the voice channel"),
+        ]
+        .into_iter()
+        .chain(queue::commands())
+        .chain(player::commands())
+        .chain([tone::command()])
+        .collect()
+    }
+
+    fn interaction_create(&mut self, _: &Context, interaction: Interaction) -> Result {
+        match interaction {
+            Interaction::Command(cmd) => self.command(&cmd),
+            Interaction::Button(click) => {
+                match click.custom_id() {
+                    "music:pause" => Voice::pause(),
+                    "music:resume" => Voice::resume(),
+                    "music:skip" => Voice::skip(),
+                    "music:stop" => Voice::stop(),
+                    _ => return Ok(()),
+                }
+                click.update(CreateMessage::new().content(queue_text()).row(controls()))?;
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn voice_event(&mut self, ctx: &Context, event: VoiceEvent) -> Result {
+        use zaun_bot::presence::set;
+        match event {
+            // Members see "Listening to <track>" next to the bot while it plays.
+            VoiceEvent::TrackStart(title) => set(
+                Status::Online,
+                Activity::listening(title.unwrap_or_else(|| "music".into())),
+            ),
+            VoiceEvent::TrackEnd(_) => set(Status::Online, None),
+            VoiceEvent::TrackError(e) => ctx.log().warn(format!("track failed: {e}")),
+            // The low-level stream wants more audio, or it closed.
+            VoiceEvent::AudioLow(_) => {
+                if let Some(tone) = &mut self.tone {
+                    tone.feed();
+                }
+            }
+            VoiceEvent::AudioClosed => self.tone = None,
+            // Everyone else left: stop playing to an empty room.
+            VoiceEvent::MemberLeft(_) if Voice::state().participants.is_empty() => Voice::leave(),
+            VoiceEvent::Ended(why) => {
+                set(Status::Online, None);
+                ctx.log()
+                    .info(format!("left voice: {}", why.unwrap_or_default()));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+export_bot!(Music);
+```
+
+What members see: the buttons, private notes and the queue text.
+
+```rust title="src/ui.rs"
+//! What members see: the control buttons, private notes and the queue.
+
+use zaun_bot::prelude::*;
+use zaun_bot::voice::{LoopMode, PlayerStatus};
+
+/// The buttons under the now-playing message.
+pub fn controls() -> CreateActionRow {
+    CreateActionRow::buttons([
+        CreateButton::secondary("music:pause", "Pause").emoji("⏸️"),
+        CreateButton::secondary("music:resume", "Resume").emoji("▶️"),
+        CreateButton::primary("music:skip", "Skip").emoji("⏭️"),
+        CreateButton::danger("music:stop", "Stop").emoji("⏹️"),
     ])
 }
 
 /// A short reply only the invoker sees.
-fn note(ctx: &Context, text: impl Into<String>) {
-    let _ = ctx.reply(Reply::new().content(text).ephemeral());
+pub fn note(cmd: &CommandInteraction, text: impl Into<String>) {
+    let _ = cmd.reply(CreateMessage::new().content(text).ephemeral(true));
 }
 
-fn queue_text() -> String {
+/// Answers privately with `result`'s text, or why `what` failed. `UNSUPPORTED` is a host
+/// that predates the call: say so plainly, nothing else is wrong.
+pub fn done(cmd: &CommandInteraction, what: &str, result: Result<String, HostError>) {
+    match result {
+        Ok(text) => note(cmd, text),
+        Err(e) if e.is_unsupported() => note(cmd, format!("This host can't {what}.")),
+        Err(e) => note(cmd, format!("Could not {what}: {e}")),
+    }
+}
+
+/// What is playing and what comes next.
+pub fn queue_text() -> String {
     let state = Voice::state();
     let now = state.current.unwrap_or_else(|| "nothing".to_owned());
     let status = match state.status {
@@ -157,124 +660,374 @@ fn queue_text() -> String {
         PlayerStatus::Idle => "idle",
     };
     let mut text = format!("Now {status}: **{now}**");
+    match state.loop_mode {
+        LoopMode::Track => text.push_str(" 🔂"),
+        LoopMode::Queue => text.push_str(" 🔁"),
+        LoopMode::Off => {}
+    }
     for (i, title) in state.queued.iter().enumerate() {
         let title = title.as_deref().unwrap_or("untitled");
         text.push_str(&format!("\n{}. {title}", i + 1));
     }
     text
 }
+```
 
-impl Bot for Music {
-    fn commands(&mut self, _: &Config) -> Vec<ApplicationCommand> {
-        let channel =
-            CommandOptionBuilder::new(OptionKind::Channel, "channel", "A voice channel").required();
-        let url = CommandOptionBuilder::string("url", "An https:// Ogg Opus file or stream")
+The media server: turns a search into an audio stream.
+
+```rust title="src/media.rs"
+//! The media server: a helper the operator runs beside the host (yt-dlp behind a small HTTP
+//! API) that turns a search into an audio stream.
+//!
+//! `GET {media_server}/resolve?q=<query>` answers `200 {"url": "...", "title": "..."}`, or
+//! `404` when nothing matches. `url` is an Ogg Opus or WebM Opus stream on the same server,
+//! so the bot's `local_network` grant covers both requests.
+
+use zaun_bot::raw::http::{self, HttpError, Request};
+
+/// Something to play.
+pub struct Found {
+    pub url: String,
+    pub title: String,
+}
+
+/// Asks the media server at `server` for `query`.
+pub fn resolve(server: &str, query: &str) -> Result<Found, String> {
+    let url = format!(
+        "{}/resolve?q={}",
+        server.trim_end_matches('/'),
+        encode(query)
+    );
+    let request = Request {
+        method: "GET".into(),
+        url,
+        headers: vec![("accept".into(), "application/json".into())],
+        body: None,
+        timeout_ms: Some(15_000),
+    };
+    let res = http::fetch(&request).map_err(|e| match e {
+        HttpError::NotGranted(_) | HttpError::RefusedAddress | HttpError::InvalidUrl => {
+            "this host does not let me reach my media server (local_network)".to_owned()
+        }
+        HttpError::Timeout => "the media server took too long".to_owned(),
+        other => format!("the media server failed ({other:?})"),
+    })?;
+    match res.status {
+        200 => {}
+        404 => return Err(format!("nothing found for \"{query}\"")),
+        s => return Err(format!("the media server answered {s}")),
+    }
+    let v: serde_json::Value =
+        serde_json::from_slice(&res.body).map_err(|_| "the media server sent bad JSON")?;
+    let url = v["url"].as_str().ok_or("the media server sent no url")?;
+    Ok(Found {
+        url: url.to_owned(),
+        title: v["title"].as_str().unwrap_or(query).to_owned(),
+    })
+}
+
+/// Percent-encodes a query string value.
+fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                char::from(b).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+```
+
+`/nowplaying` with a progress bar, `/seek` and `/volume`.
+
+```rust title="src/player.rs"
+//! `/nowplaying` with a progress bar, `/seek` and `/volume`. Hosts that cannot seek (or a live
+//! stream) or change the volume (no Opus encoder yet) answer `UNSUPPORTED`; the bot says so.
+
+use zaun_bot::prelude::*;
+use zaun_bot::voice::PlayerStatus;
+
+use crate::ui::{controls, done, note};
+
+/// The commands this module answers.
+pub fn commands() -> Vec<CreateCommand> {
+    let to = CreateCommandOption::string("to", "Where to jump: 1:30, or seconds")
+        .required()
+        .length(1, 8);
+    vec![
+        CreateCommand::new("nowplaying", "What is playing, and how far along"),
+        CreateCommand::new("seek", "Jump within the current track").option(to),
+        CreateCommand::new("volume", "Set the volume").option(
+            CreateCommandOption::integer("percent", "0 to 200; 100 is normal")
+                .required()
+                .range(0.0, 200.0),
+        ),
+    ]
+}
+
+/// `m:ss`, or `h:mm:ss` from an hour on.
+pub fn clock(ms: u64) -> String {
+    let s = ms / 1000;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+/// `1:30`, `90` or `1:02:03` as ms.
+fn parse_clock(text: &str) -> Option<u64> {
+    text.trim()
+        .split(':')
+        .try_fold(0_u64, |acc, part| {
+            Some(acc * 60 + part.parse::<u64>().ok()?)
+        })
+        .map(|s| s * 1000)
+}
+
+/// `▬▬▬▬🔘▬▬▬▬▬▬ 1:23 / 3:45`, or `🔴 live · 1:23` without a length.
+pub fn progress_bar(position_ms: u64, duration_ms: Option<u64>) -> String {
+    const WIDTH: u64 = 14;
+    match duration_ms {
+        Some(total) if total > 0 => {
+            let at = (position_ms.min(total) * WIDTH / total).min(WIDTH - 1);
+            let bar: String = (0..WIDTH)
+                .map(|i| if i == at { '🔘' } else { '▬' })
+                .collect();
+            format!("{bar} {} / {}", clock(position_ms), clock(total))
+        }
+        _ => format!("🔴 live · {}", clock(position_ms)),
+    }
+}
+
+/// Answers `/nowplaying` and `/seek`; `false` for other commands.
+pub fn handle(cmd: &CommandInteraction) -> bool {
+    match cmd.name() {
+        "nowplaying" => {
+            let state = Voice::state();
+            let Some(title) = state.current.filter(|_| state.status != PlayerStatus::Idle) else {
+                note(cmd, "Nothing is playing.");
+                return true;
+            };
+            let paused = if state.status == PlayerStatus::Paused {
+                " (paused)"
+            } else {
+                ""
+            };
+            let text = format!(
+                "🎶 **{title}**{paused}\n{}",
+                progress_bar(state.position_ms, state.duration_ms)
+            );
+            let _ = cmd.reply(CreateMessage::new().content(text).row(controls()));
+        }
+        "seek" => {
+            let Some(ms) = cmd.option("to").string().ok().and_then(parse_clock) else {
+                note(cmd, "Write the time as 1:30 or as seconds.");
+                return true;
+            };
+            let sought = Voice::seek(ms).map(|()| format!("Jumped to {}.", clock(ms)));
+            done(cmd, "seek in this track (live streams never can)", sought);
+        }
+        "volume" => {
+            let percent = u16::try_from(cmd.get::<i64>("percent").unwrap_or(100)).unwrap_or(100);
+            let set = Voice::set_volume(percent).map(|()| format!("Volume {percent} %. 🔊"));
+            done(cmd, "change the volume yet (it needs an Opus encoder)", set);
+        }
+        _ => return false,
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clock, parse_clock, progress_bar};
+
+    #[test]
+    fn clocks_and_bars() {
+        assert_eq!(clock(83_000), "1:23");
+        assert_eq!(clock(3_723_000), "1:02:03");
+        assert_eq!(parse_clock("1:30"), Some(90_000));
+        assert_eq!(parse_clock("90"), Some(90_000));
+        assert_eq!(parse_clock("1:x"), None);
+        assert_eq!(
+            progress_bar(0, Some(100_000)),
+            "🔘▬▬▬▬▬▬▬▬▬▬▬▬▬ 0:00 / 1:40"
+        );
+        assert!(progress_bar(100_000, Some(100_000)).starts_with("▬▬▬▬▬▬▬▬▬▬▬▬▬🔘"));
+        assert_eq!(progress_bar(61_000, None), "🔴 live · 1:01");
+    }
+}
+```
+
+Queue control: `/remove`, `/move`, `/shuffle`, `/clear`, `/loop`.
+
+```rust title="src/queue.rs"
+//! Queue commands: `/remove`, `/move`, `/shuffle`, `/clear`, `/loop`. Hosts without queue
+//! control answer `UNSUPPORTED`; the bot says so, and the older commands keep working.
+
+use zaun_bot::prelude::*;
+use zaun_bot::voice::LoopMode;
+
+use crate::ui::{done, note};
+
+/// The commands this module answers.
+pub fn commands() -> Vec<CreateCommand> {
+    let position = |name: &str, what: &str| {
+        CreateCommandOption::integer(name, what)
             .required()
-            .length(9, 500);
-        let title = CommandOptionBuilder::string("title", "What to call it").length(1, 80);
-        vec![
-            SlashCommand::new("join", "Join a voice channel")
-                .option(channel)
-                .build(),
-            SlashCommand::new("play", "Play now, or queue if something is playing")
-                .option(url)
-                .option(title)
-                .build(),
-            SlashCommand::new("queue", "What is playing and what comes next").build(),
-            SlashCommand::new("skip", "Skip the current track").build(),
-            SlashCommand::new("pause", "Pause").build(),
-            SlashCommand::new("resume", "Resume").build(),
-            SlashCommand::new("stop", "Stop and clear the queue").build(),
-            SlashCommand::new("leave", "Leave the voice channel").build(),
-        ]
-    }
+            .range(1.0, 100.0)
+    };
+    let mode = CreateCommandOption::string("mode", "What happens when a track ends")
+        .required()
+        .choice("Off: go on to the next track", "off")
+        .choice("Track: repeat the current track", "track")
+        .choice("Queue: requeue each track at the end", "queue");
+    vec![
+        CreateCommand::new("remove", "Remove a track from the queue")
+            .option(position("position", "Its number in /queue")),
+        CreateCommand::new("move", "Move a track in the queue")
+            .option(position("from", "Its number in /queue"))
+            .option(position("to", "Its new number")),
+        CreateCommand::new("shuffle", "Shuffle the queue"),
+        CreateCommand::new("clear", "Empty the queue, keep the current track"),
+        CreateCommand::new("loop", "Repeat the track or the queue").option(mode),
+    ]
+}
 
-    fn on_command(&mut self, ctx: Context, command: CommandData) {
-        match command.name.as_str() {
-            "join" => match command.str("channel").map(Voice::join) {
-                Some(Ok(())) => {
-                    let _ = ctx.reply(Reply::new().content("Joined. 🎶").row(controls()));
-                }
-                Some(Err(e)) => note(&ctx, format!("Could not join: {}", e.code)),
-                None => note(&ctx, "Pick a voice channel."),
-            },
-            "play" => {
-                let (Some(url), title) = (command.str("url"), command.str("title")) else {
-                    return;
-                };
-                let title = title.unwrap_or(url);
-                let idle = Voice::state().status == PlayerStatus::Idle;
-                let done = if idle {
-                    Voice::play_url(url, Some(title)).map(|()| format!("Playing **{title}**"))
-                } else {
-                    Voice::enqueue_url(url, Some(title))
-                        .map(|n| format!("Queued **{title}** (#{n})"))
-                };
-                match done {
-                    Ok(text) => {
-                        let _ = ctx.reply(Reply::new().content(text).row(controls()));
-                    }
-                    Err(e) if e.code == "CONFLICT" => note(&ctx, "Use /join first."),
-                    Err(e) => note(&ctx, format!("Could not play: {}", e.code)),
-                }
-            }
-            "queue" => note(&ctx, queue_text()),
-            "skip" => {
-                Voice::skip();
-                note(&ctx, "Skipped.");
-            }
-            "pause" => {
-                Voice::pause();
-                note(&ctx, "Paused.");
-            }
-            "resume" => {
-                Voice::resume();
-                note(&ctx, "Resumed.");
-            }
-            "stop" => {
-                Voice::stop();
-                note(&ctx, "Stopped, queue cleared.");
-            }
-            "leave" => {
-                Voice::leave();
-                note(&ctx, "Bye. 👋");
-            }
-            _ => {}
-        }
-    }
+/// A 1-based position from the invoker as a 0-based queue index.
+fn index(cmd: &CommandInteraction, name: &str) -> u32 {
+    let n = cmd.get::<i64>(name).unwrap_or(1).clamp(1, 100);
+    u32::try_from(n - 1).unwrap_or(0)
+}
 
-    fn on_component(&mut self, ctx: Context, component: ComponentData) {
-        match component.custom_id.as_str() {
-            "music:pause" => Voice::pause(),
-            "music:resume" => Voice::resume(),
-            "music:skip" => Voice::skip(),
-            "music:stop" => Voice::stop(),
-            _ => return,
-        }
-        let _ = ctx.update_message(Reply::new().content(queue_text()).row(controls()));
-    }
-
-    fn on_voice_event(&mut self, event: VoiceEvent) {
-        match event {
-            // Members see "Listening to <track>" next to the bot while it plays.
-            VoiceEvent::TrackStart(title) => zaun_bot::presence::set(
-                zaun_bot::presence::Status::Online,
-                zaun_bot::presence::Activity::listening(title.unwrap_or_else(|| "music".into())),
+/// Answers a queue command; `false` when `command` is not one.
+pub fn handle(cmd: &CommandInteraction) -> bool {
+    match cmd.name() {
+        "remove" => match Voice::remove(index(cmd, "position")) {
+            Ok(title) => note(
+                cmd,
+                format!("Removed **{}**.", title.as_deref().unwrap_or("untitled")),
             ),
-            VoiceEvent::TrackEnd(_) => {
-                zaun_bot::presence::set(zaun_bot::presence::Status::Online, None);
-            }
-            VoiceEvent::TrackError(e) => log_info!("track failed: {e}"),
-            VoiceEvent::Ended(why) => {
-                zaun_bot::presence::set(zaun_bot::presence::Status::Online, None);
-                log_info!("left voice: {}", why.unwrap_or_default());
-            }
-            _ => {}
+            Err(e) if e.code == "NOT_FOUND" => note(cmd, "There is no such track in /queue."),
+            Err(e) => done(cmd, "edit the queue yet", Err(e)),
+        },
+        "move" => {
+            let (from, to) = (index(cmd, "from"), index(cmd, "to"));
+            let moved = Voice::move_track(from, to).map(|()| format!("Moved to #{}.", to + 1));
+            done(cmd, "edit the queue yet", moved);
+        }
+        "shuffle" => done(
+            cmd,
+            "shuffle yet",
+            Voice::shuffle().map(|()| "Shuffled. 🔀".into()),
+        ),
+        "clear" => done(
+            cmd,
+            "clear the queue yet (use /stop to stop everything)",
+            Voice::clear_queue().map(|()| "Queue cleared; the current track plays on.".into()),
+        ),
+        "loop" => {
+            let (mode, text) = match cmd.option("mode").string().ok() {
+                Some("track") => (LoopMode::Track, "Repeating this track. 🔂"),
+                Some("queue") => (LoopMode::Queue, "Repeating the queue. 🔁"),
+                _ => (LoopMode::Off, "Loop off."),
+            };
+            done(cmd, "loop yet", Voice::set_loop(mode).map(|()| text.into()));
+        }
+        _ => return false,
+    }
+    true
+}
+```
+
+`/tone`: a test tone through the low-level audio stream.
+
+```rust title="src/tone.rs"
+//! `/tone`: a sine wave written sample by sample through the low-level [`Audio`] stream, paced
+//! by `AudioLow` events instead of timers. Hosts without an Opus encoder cannot take PCM and
+//! answer `UNSUPPORTED`; the bot says so, and `/play` keeps working.
+
+use std::f64::consts::TAU;
+
+use zaun_bot::prelude::*;
+
+use crate::ui::done;
+
+const RATE: u32 = 48_000;
+/// Samples written per `AudioLow`: 0.5 s.
+const CHUNK: u64 = 24_000;
+
+/// The command this module answers.
+pub fn command() -> CreateCommand {
+    CreateCommand::new("tone", "Play a test tone (the low-level audio API)")
+        .option(
+            CreateCommandOption::integer("hz", "Pitch, 50 to 2000 (default 440)")
+                .range(50.0, 2000.0),
+        )
+        .option(
+            CreateCommandOption::integer("seconds", "Length, 1 to 10 (default 2)").range(1.0, 10.0),
+        )
+}
+
+/// A tone being written.
+pub struct Tone {
+    hz: f64,
+    next: u64,
+    total: u64,
+}
+
+impl Tone {
+    /// The next `n` samples (fewer at the end), faded in and out over 10 ms against clicks.
+    fn samples(&mut self, n: u64) -> Vec<i16> {
+        let end = (self.next + n).min(self.total);
+        let fade = u64::from(RATE / 100);
+        let out = (self.next..end)
+            .map(|i| {
+                let edge = i.min(self.total - 1 - i).min(fade) as f64 / fade as f64;
+                let t = i as f64 / f64::from(RATE);
+                ((TAU * self.hz * t).sin() * edge * 0.3 * f64::from(i16::MAX)) as i16
+            })
+            .collect();
+        self.next = end;
+        out
+    }
+
+    /// Writes the next chunk; closes the stream (after it plays) once everything is written.
+    pub fn feed(&mut self) {
+        if self.next < self.total {
+            let _ = Audio::write_pcm(&self.samples(CHUNK));
+        }
+        if self.next >= self.total {
+            Audio::close(true);
         }
     }
 }
 
-export_bot!(Music);
+/// Answers `/tone`: opens a 48 kHz mono PCM stream and writes the first second.
+pub fn start(cmd: &CommandInteraction) -> Option<Tone> {
+    let hz = cmd.get::<i64>("hz").unwrap_or(440).clamp(50, 2000);
+    let seconds = cmd.get::<i64>("seconds").unwrap_or(2).clamp(1, 10);
+    let opened = Audio::open_pcm(RATE, 1, Some("Test tone"));
+    let ok = opened.is_ok();
+    done(
+        cmd,
+        "encode audio yet (PCM needs an Opus encoder); /play still works",
+        opened.map(|()| format!("Playing {hz} Hz for {seconds} s. 🎵")),
+    );
+    if !ok {
+        return None;
+    }
+    let mut tone = Tone {
+        hz: hz as f64,
+        next: 0,
+        total: u64::try_from(seconds).unwrap_or(2) * u64::from(RATE),
+    };
+    tone.feed();
+    tone.feed();
+    Some(tone)
+}
 ```
 
 </TabItem>
@@ -289,7 +1042,7 @@ export_bot!(Music);
 app_id = "org.zaun.examples.ts-music"
 version = "0.1.0"
 name = "Music"
-description = "Plays Ogg Opus files and streams in voice channels, with a queue and buttons."
+description = "Plays songs by name (through a media server beside the host) or Ogg Opus URLs in voice channels, with a queue and buttons."
 permissions = ["VIEW_CHANNEL", "SEND_MESSAGES", "CONNECT", "SPEAK"]
 
 [capabilities]
@@ -297,6 +1050,13 @@ permissions = ["VIEW_CHANNEL", "SEND_MESSAGES", "CONNECT", "SPEAK"]
 voice = true
 # The hosts the music comes from. The host fetches them, so they learn the host's address.
 network = ["music.example.org"]
+# The media server beside the host (yt-dlp behind a small HTTP API). Operator-only: a host
+# may refuse it, and then /play takes direct URLs only.
+local_network = ["127.0.0.1:8787"]
+
+[config.media_server]
+description = "Base URL of the media server that turns a search into an audio stream"
+default = "http://127.0.0.1:8787"
 ```
 
 </TabItem>
@@ -306,7 +1066,7 @@ network = ["music.example.org"]
 app_id = "org.zaun.examples.music"
 version = "0.1.0"
 name = "Music"
-description = "Plays Ogg Opus files and streams in voice channels, with a queue and buttons."
+description = "Plays songs by name (through a media server beside the host) or Ogg Opus URLs in voice channels, with a queue and buttons."
 permissions = ["VIEW_CHANNEL", "SEND_MESSAGES", "CONNECT", "SPEAK"]
 
 [capabilities]
@@ -314,6 +1074,13 @@ permissions = ["VIEW_CHANNEL", "SEND_MESSAGES", "CONNECT", "SPEAK"]
 voice = true
 # The hosts the music comes from. The host fetches them, so they learn the host's address.
 network = ["music.example.org"]
+# The media server beside the host (yt-dlp behind a small HTTP API). Operator-only: a host
+# may refuse it, and then /play takes direct URLs only.
+local_network = ["127.0.0.1:8787"]
+
+[config.media_server]
+description = "Base URL of the media server that turns a search into an audio stream"
+default = "http://127.0.0.1:8787"
 ```
 
 </TabItem>
@@ -322,17 +1089,19 @@ network = ["music.example.org"]
 ## How it works
 
 - `voice` is a capability the owner grants; `CONNECT` and `SPEAK` apply per channel as for members.
-- `/join` joins the channel and posts control buttons (pause, resume, skip, stop).
-- `/play` plays at once when nothing is playing, and queues otherwise; the host fetches each URL
-  through the bot's network grant as it plays. `/queue` shows what is playing and what comes next.
-- Every command and button answers the invoker privately, with the result or the host's refusal
-  (for example `FORBIDDEN` without `CONNECT`).
-- While a track plays, members see "Listening to" the track next to the bot; it clears when the
-  track ends or the bot leaves ([Status and presence](/guide/bots/status-and-presence/)).
-- Track errors and the end of the voice stay are logged. Audio must already be Opus: convert other
-  formats once with `ffmpeg -c:a libopus`.
+- `/play` takes an `https://` URL of an Ogg Opus file or stream, or a song's name. When the bot is in no voice channel, it joins the caller's (`member.voice.channelId`, `cmd.member().voice().channel_id()`); `/join` picks a channel by hand. It plays at once when nothing is playing (`client.voice.play`, `Voice::play_url`), and queues otherwise (`enqueue`, `Voice::enqueue_url`). The host fetches each URL through the bot's grant as it plays.
+- A name goes to the media server: a helper the operator runs beside the host that turns a search into an audio stream. The bot asks `GET {media_server}/resolve?q=<name>` and gets back `{"url": "...", "title": "..."}` (or `404`). Its address is the `media_server` setting (`[config]` in the manifest, changed by the owner without a rebuild), and reaching it needs `local_network = ["127.0.0.1:8787"]`, which only the operator can allow. Without either, `/play` takes direct URLs only.
+- `/queue` shows what is playing and what comes next. `/remove`, `/move`, `/shuffle`, `/clear` and `/loop` edit the queue; `/nowplaying` shows a progress bar from the player's position and length, `/seek` jumps within a track and `/volume` sets the volume.
+- `/tone` writes a sine wave through the low-level audio stream (`client.audio`, `Audio`), a chunk at a time on each `audioLow` (`VoiceEvent::AudioLow`) instead of on a timer.
+- Hosts that can't do something yet answer `UNSUPPORTED` (`isUnsupported()`, `is_unsupported()`), and the bot says so plainly: volume and `/tone` need an Opus encoder in the host, and live streams never seek. The older commands keep working.
+- Every command answers the invoker privately, with the result or the host's refusal (for example `FORBIDDEN` without `CONNECT`). `/join`, `/nowplaying` and, in Rust, `/play` post the control buttons (pause, resume, skip, stop) for everyone. In TypeScript a button answers the clicker privately; in Rust it replaces the message with the queue.
+- While a track plays, members see "Listening to" the track next to the bot; it clears when the track ends or the bot leaves ([Status and presence](/guide/bots/status-and-presence/)).
+- When everyone else has left the channel, the bot leaves too. Track errors and the end of the voice stay are logged.
+- Audio is Opus: Ogg Opus, or WebM Opus on hosts that support it. Convert other formats once with `ffmpeg -c:a libopus`.
 
 ## Run it
+
+You need [`zbot`](/guide/bots/quickstart/), and Node.js 22 or newer for TypeScript or Rust 1.95 or newer with the `wasm32-wasip2` target for Rust. The examples use zaun-bot 0.9.1.
 
 <Tabs syncKey="lang">
 <TabItem label="TypeScript">

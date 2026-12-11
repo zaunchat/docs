@@ -7,7 +7,7 @@ sidebar:
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-`/poll <question>` posts a yes/no poll as an embed with two buttons. Clicking a button updates the counts on the same message.
+`/poll <question>` posts a yes/no poll as an embed with two buttons. Clicking a button updates the counts on the same message, and the poll's author can close it.
 
 Source in zaun-bot: [`examples/ts/poll-buttons`](https://github.com/zaunchat/zaun-bot/tree/main/examples/ts/poll-buttons) (TypeScript) and [`examples/rust/poll-buttons`](https://github.com/zaunchat/zaun-bot/tree/main/examples/rust/poll-buttons) (Rust).
 
@@ -17,125 +17,203 @@ Source in zaun-bot: [`examples/ts/poll-buttons`](https://github.com/zaunchat/zau
 <TabItem label="TypeScript">
 
 ```ts title="src/index.ts"
-// `/poll question` posts a yes/no poll; buttons update the counts in place.
-// Votes live in the instance (lost on restart); a real bot would use `bot.storage`.
-import { ActionRowBuilder, Bot, ButtonBuilder, ButtonStyle, EmbedBuilder, SlashCommandBuilder } from '@zaun/bot';
+// `/poll question` posts a yes/no poll; buttons update the counts in place, and its author can
+// close it. Votes live in storage (`Store`), so they survive a restart; handlers throw
+// `UserError` for anything the voter should read, and the `Client` answers it ephemerally.
+import {
+  ActionRowBuilder, ButtonBuilder, Client, ButtonStyle, Colors, EmbedBuilder, SlashCommandBuilder, Store, UserError,
+  makeCustomId, plural, splitCustomId,
+} from '@zaun/bot';
 
-const bot = new Bot();
-/** Voters per question. */
-const votes = new Map<string, { yes: Set<string>; no: Set<string> }>();
+interface Poll { question: string; author: string; yes: string[]; no: string[]; closed: boolean }
 
-function render(question: string) {
-  const v = votes.get(question) ?? { yes: new Set<string>(), no: new Set<string>() };
+const client = new Client();
+const polls = new Store('polls');
+
+function render(id: string, poll: Poll) {
+  const button = (name: string, label: string, style: ButtonStyle, ...args: string[]) =>
+    new ButtonBuilder().setCustomId(makeCustomId(name, id, ...args)).setLabel(label).setStyle(style).setDisabled(poll.closed);
   return {
-    embeds: [new EmbedBuilder().setTitle(question).addFields(
-      { name: 'Yes', value: String(v.yes.size), inline: true },
-      { name: 'No', value: String(v.no.size), inline: true },
+    embeds: [new EmbedBuilder().setTitle(poll.question).setColor(poll.closed ? Colors.Gray : Colors.Green).addFields(
+      { name: 'Yes', value: plural(poll.yes.length, 'vote', 'votes'), inline: true },
+      { name: 'No', value: plural(poll.no.length, 'vote', 'votes'), inline: true },
     )],
     components: [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`yes:${question}`).setLabel('Yes').setEmoji('👍').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId(`no:${question}`).setLabel('No').setEmoji('👎').setStyle(ButtonStyle.Danger),
+      button('vote', 'Yes', ButtonStyle.Success, 'yes').setEmoji('👍'),
+      button('vote', 'No', ButtonStyle.Danger, 'no').setEmoji('👎'),
+      button('close', 'Close', ButtonStyle.Secondary),
     )],
   };
 }
 
-bot.command(
+/** The poll a button belongs to. */
+function pollOf(customId: string): [string, Poll, string[]] {
+  const [id = '', ...rest] = splitCustomId(customId).args;
+  const poll = polls.get<Poll>(id);
+  if (!poll) throw new UserError('This poll is gone.');
+  return [id, poll, rest];
+}
+
+client.commands.add(
   new SlashCommandBuilder().setName('poll').setDescription('Start a yes/no poll')
     .addStringOption((o) => o.setName('question').setDescription('What to ask').setRequired(true).setMinLength(1).setMaxLength(80)),
-  (interaction) => {
-    if (!interaction.isChatInputCommand()) return;
-    const question = interaction.options.getString('question', true);
-    votes.set(question, { yes: new Set(), no: new Set() });
-    interaction.reply(render(question));
+  async (interaction) => {
+    const poll: Poll = { question: interaction.options.getString('question', true), author: interaction.user.id, yes: [], no: [], closed: false };
+    polls.set(interaction.id, poll);
+    await interaction.reply(render(interaction.id, poll));
   },
+  { cooldown: 10_000 },
 );
 
-bot.component((id) => id.startsWith('yes:') || id.startsWith('no:'), (interaction) => {
-  const [choice, ...rest] = interaction.customId.split(':');
-  const question = rest.join(':');
-  const v = votes.get(question) ?? { yes: new Set<string>(), no: new Set<string>() };
-  v.yes.delete(interaction.userId);
-  v.no.delete(interaction.userId);
-  (choice === 'yes' ? v.yes : v.no).add(interaction.userId);
-  votes.set(question, v);
-  interaction.update(render(question));
+client.components.add('vote:', async (interaction) => {
+  const [id, poll, [choice]] = pollOf(interaction.customId);
+  if (poll.closed) throw new UserError('This poll is closed.');
+  const voter = interaction.user.id;
+  poll.yes = poll.yes.filter((m) => m !== voter);
+  poll.no = poll.no.filter((m) => m !== voter);
+  (choice === 'yes' ? poll.yes : poll.no).push(voter);
+  polls.set(id, poll);
+  await interaction.update(render(id, poll));
 });
 
-export const { init, onEvent, onInteraction, onAutocomplete, onTimer, onVoiceEvent } = bot.exports();
+client.components.add('close:', async (interaction) => {
+  const [id, poll] = pollOf(interaction.customId);
+  if (poll.author !== interaction.user.id) throw new UserError("Only the poll's author can close it.");
+  poll.closed = true;
+  polls.set(id, poll);
+  await interaction.update(render(id, poll));
+});
+
+export default client;
 ```
 
 </TabItem>
 <TabItem label="Rust">
 
 ```rust title="src/lib.rs"
-//! `/poll question` posts a yes/no poll; buttons update the counts in place.
+//! `/poll question` posts a yes/no poll; buttons update the counts in place, and its author
+//! can close it.
 //!
-//! Votes live in the instance (lost on restart); a real bot would use `zaun_bot::storage`.
+//! Written with routes (`zaun_bot::framework`): a `Router` sends the command and each button
+//! to its own handler, errors become ephemeral answers, and votes live in storage
+//! (`kv::Store`), so they survive a restart.
 
-use std::collections::HashMap;
-
+use serde::{Deserialize, Serialize};
+use zaun_bot::kv::Store;
 use zaun_bot::prelude::*;
-use zaun_bot::types::OptionKind;
+use zaun_bot::text::{color, plural};
+use zaun_bot::{custom_id, custom_id::Args};
+
+/// One poll, stored under `polls:<interaction id>`.
+#[derive(Serialize, Deserialize, Default)]
+struct Poll {
+    question: String,
+    author: String,
+    yes: Vec<String>,
+    no: Vec<String>,
+    closed: bool,
+}
 
 #[derive(Default)]
-struct Poll {
-    /// Keyed by the poll's question: `(yes, no)` voters.
-    votes: HashMap<String, (Vec<String>, Vec<String>)>,
-}
+struct Polls;
 
-fn render(question: &str, yes: usize, no: usize) -> Reply {
-    Reply::new()
-        .embed(
-            EmbedBuilder::new()
-                .title(question)
-                .field("Yes", yes.to_string(), true)
-                .field("No", no.to_string(), true),
-        )
-        .row(ActionRow::buttons([
-            Button::success(format!("yes:{question}"), "Yes").emoji("👍"),
-            Button::danger(format!("no:{question}"), "No").emoji("👎"),
-        ]))
-}
+impl EventHandler for Polls {}
 
-impl Bot for Poll {
-    fn commands(&mut self, _: &Config) -> Vec<ApplicationCommand> {
-        let question = CommandOptionBuilder::new(OptionKind::String, "question", "What to ask")
+impl Framework for Polls {
+    fn router() -> Router<Self> {
+        let question = CreateCommandOption::string("question", "What to ask")
             .required()
             .length(1, 80);
-        vec![
-            SlashCommand::new("poll", "Start a yes/no poll")
-                .option(question)
-                .build(),
-        ]
-    }
-
-    fn on_command(&mut self, ctx: Context, command: CommandData) {
-        let Some(question) = command.str("question") else {
-            return;
-        };
-        self.votes.entry(question.to_owned()).or_default();
-        let _ = ctx.reply(render(question, 0, 0));
-    }
-
-    fn on_component(&mut self, ctx: Context, component: ComponentData) {
-        let Some((choice, question)) = component.custom_id.split_once(':') else {
-            return;
-        };
-        let (yes, no) = self.votes.entry(question.to_owned()).or_default();
-        let voter = ctx.member.member_id.clone();
-        yes.retain(|m| *m != voter);
-        no.retain(|m| *m != voter);
-        if choice == "yes" {
-            yes.push(voter)
-        } else {
-            no.push(voter)
-        }
-        let (y, n) = (yes.len(), no.len());
-        let _ = ctx.update_message(render(question, y, n));
+        Router::new()
+            .command(
+                CreateCommand::new("poll", "Start a yes/no poll").option(question),
+                Self::open,
+            )
+            .cooldown(std::time::Duration::from_secs(10))
+            .component("vote", Self::vote)
+            .component("close", Self::close)
     }
 }
 
-export_bot!(Poll);
+fn store() -> Store {
+    Store::new("polls")
+}
+
+fn render(id: &str, poll: &Poll) -> Result<CreateMessage> {
+    let button = |name: &str, args: &[&str]| {
+        custom_id::make(name, args).map_err(|e| Error::user(e.to_string()))
+    };
+    let embed = CreateEmbed::new()
+        .title(poll.question.as_str())
+        .color(if poll.closed {
+            color::GRAY
+        } else {
+            color::GREEN
+        })
+        .field("Yes", plural(poll.yes.len(), "vote", "votes"), true)
+        .field("No", plural(poll.no.len(), "vote", "votes"), true);
+    let closed = poll.closed;
+    Ok(CreateMessage::new()
+        .embed(embed)
+        .row(CreateActionRow::buttons([
+            CreateButton::success(button("vote", &[id, "yes"])?, "Yes")
+                .emoji("👍")
+                .disabled(closed),
+            CreateButton::danger(button("vote", &[id, "no"])?, "No")
+                .emoji("👎")
+                .disabled(closed),
+            CreateButton::secondary(button("close", &[id])?, "Close").disabled(closed),
+        ])))
+}
+
+impl Polls {
+    fn open(&mut self, _: &Context, cmd: &CommandInteraction) -> Result {
+        let poll = Poll {
+            question: cmd.option("question").string()?.to_owned(),
+            author: cmd.member().member_id.clone(),
+            ..Poll::default()
+        };
+        store().save(cmd.id(), &poll)?;
+        cmd.reply(render(cmd.id(), &poll)?)?;
+        Ok(())
+    }
+
+    fn vote(&mut self, _: &Context, click: &ComponentInteraction, mut args: Args<'_>) -> Result {
+        let (Some(id), Some(choice)) = (args.next(), args.next()) else {
+            return Err("That button is broken.".into());
+        };
+        let mut poll: Poll = store().load(id)?.ok_or("This poll is gone.")?;
+        if poll.closed {
+            return Err("This poll is closed.".into());
+        }
+        let voter = &click.member().member_id;
+        poll.yes.retain(|m| m != voter);
+        poll.no.retain(|m| m != voter);
+        let side = if choice == "yes" {
+            &mut poll.yes
+        } else {
+            &mut poll.no
+        };
+        side.push(voter.clone());
+        store().save(id, &poll)?;
+        click.update(render(id, &poll)?)?;
+        Ok(())
+    }
+
+    fn close(&mut self, _: &Context, click: &ComponentInteraction, mut args: Args<'_>) -> Result {
+        let id = args.next().ok_or("That button is broken.")?;
+        let mut poll: Poll = store().load(id)?.ok_or("This poll is gone.")?;
+        if poll.author != click.member().member_id {
+            return Err("Only the poll's author can close it.".into());
+        }
+        poll.closed = true;
+        store().save(id, &poll)?;
+        click.update(render(id, &poll)?)?;
+        Ok(())
+    }
+}
+
+export_bot!(App<Polls>);
 ```
 
 </TabItem>
@@ -150,10 +228,12 @@ export_bot!(Poll);
 app_id = "org.zaun.examples.ts-poll"
 version = "0.1.0"
 name = "Poll"
-description = "Yes/no polls with buttons."
+description = "Yes/no polls with buttons; votes are kept across restarts."
 permissions = ["VIEW_CHANNEL", "SEND_MESSAGES", "EMBED_LINKS"]
 
 [capabilities]
+# Votes, kept across restarts.
+storage_bytes = 1048576
 ```
 
 </TabItem>
@@ -163,10 +243,12 @@ permissions = ["VIEW_CHANNEL", "SEND_MESSAGES", "EMBED_LINKS"]
 app_id = "org.zaun.examples.poll"
 version = "0.1.0"
 name = "Poll"
-description = "Yes/no polls with buttons."
+description = "Yes/no polls with buttons; votes are kept across restarts."
 permissions = ["VIEW_CHANNEL", "SEND_MESSAGES", "EMBED_LINKS"]
 
 [capabilities]
+# Votes, kept across restarts.
+storage_bytes = 1048576
 ```
 
 </TabItem>
@@ -174,12 +256,16 @@ permissions = ["VIEW_CHANNEL", "SEND_MESSAGES", "EMBED_LINKS"]
 
 ## How it works
 
-- The poll is an embed plus one action row of a success and a danger button.
-- Each button's custom id carries the vote and the question (`yes:<question>`), so the bot knows which poll a click belongs to.
-- The component handler records the voter (moving their vote if they change their mind) and answers with an update of the clicked message (`interaction.update(..)`, `ctx.update_message(..)`).
-- Votes live in the instance and are lost on restart. A real bot would keep them in [storage](/guide/bots/storage-timers-http/).
+- The poll is an embed plus one action row: a success (Yes), a danger (No) and a secondary (Close) button. A closed poll shows the buttons disabled.
+- Each button's custom id carries the poll's id: `vote:<id>:yes`, `vote:<id>:no` and `close:<id>` (`makeCustomId` / `custom_id::make`). The poll's id is the interaction id of the `/poll` that started it.
+- Polls live in [storage](/guide/bots/storage-timers-http/) under `polls:<id>` (`Store` in TypeScript, `kv::Store` in Rust), so votes survive a restart. That is why the manifest asks for `storage_bytes`.
+- Each button has its own handler: `client.components.add('vote:', ..)` matches every id that starts with `vote:`; in Rust, a `Router` sends `vote` and `close` to their own methods (`Framework`, exported as `App<Polls>`). The handler records the voter, moving their vote if they change their mind, and replaces the clicked message (`interaction.update(..)`, `click.update(..)`).
+- Only the poll's author can close it. A refusal is an error the voter should read: `throw new UserError(..)` in TypeScript, `Err("..".into())` in Rust. The SDK shows it to them privately.
+- `/poll` has a 10-second cooldown per member (`{ cooldown: 10_000 }`, `.cooldown(..)` on the route).
 
 ## Run it
+
+You need [`zbot`](/guide/bots/quickstart/), and Node.js 22 or newer for TypeScript or Rust 1.95 or newer with the `wasm32-wasip2` target for Rust. The examples use zaun-bot 0.9.1.
 
 <Tabs syncKey="lang">
 <TabItem label="TypeScript">

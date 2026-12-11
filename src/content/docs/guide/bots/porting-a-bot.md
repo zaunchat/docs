@@ -14,8 +14,8 @@ where the bot runs.
 
 | Concept | In Zaun |
 |---|---|
-| Registering commands | TypeScript: `bot.command(builder, handler)`, or `setCommands`; Rust: return them from `Bot::commands`, or call `commands::set` |
-| Command, user and message commands | TypeScript: `SlashCommandBuilder`, `ContextMenuCommandBuilder`; Rust: `SlashCommand::new`, `::user`, `::message` |
+| Registering commands | TypeScript: `client.commands.add(builder, handler)`; Rust: return `CreateCommand`s from `EventHandler::commands`, or add routes to a `Router` |
+| Command, user and message commands | TypeScript: `SlashCommandBuilder`, `ContextMenuCommandBuilder`; Rust: `CreateCommand::new`, `::user`, `::message` |
 | Option types 1–11, choices, bounds, autocomplete | the same numbers and rules |
 | Interaction types 2–5, callback types 4–9 | the same numbers |
 | Components (types 1–14, 17–19, 21–23), button styles 1–5 | the same numbers |
@@ -29,19 +29,19 @@ by changing imports and the entry point:
 
 | You may know | In `@zaun/bot` |
 |---|---|
-| a client object you log in with a token | `const bot = new Bot()`; no token, no login: the host runs the bot |
-| registering commands through a REST call | `bot.command(new SlashCommandBuilder()…, execute)`; registered at every start |
-| an `interactionCreate` listener with `if (interaction.isChatInputCommand())` | the same listener and type guards, or per-command handlers in `bot.command` |
+| a client object you log in with a token | `const client = new Client()`; no token, no login: the host runs the bot |
+| registering commands through a REST call | `client.commands.add(new SlashCommandBuilder()…, execute)`; registered at every start |
+| an `interactionCreate` listener with `if (interaction.isChatInputCommand())` | the same listener and type guards, or per-command handlers in `client.commands.add`, and `client.components.add` and `client.modals.add` by custom id |
 | `interaction.reply`, `deferReply`, `editReply`, `followUp`, `showModal`, `update`, `deferUpdate` | the same methods |
 | `interaction.options.getString(..)`, `getSubcommand()`, `getFocused()` | the same |
 | `interaction.fields.getTextInputValue(..)` | the same |
 | `SlashCommandBuilder`, `EmbedBuilder`, `ButtonBuilder`, `ActionRowBuilder`, `StringSelectMenuBuilder`, `ModalBuilder`, `TextInputBuilder`, `ContainerBuilder`, … | the same names |
-| `messageCreate`, `messageReactionAdd` and member-join events | `bot.on('messageCreate' \| 'messageReactionAdd' \| 'memberAdd', (payload, ctx) => …)`; ask for them in the manifest's `events` |
-| `user.send(..)` for a direct message | `ctx.dm(memberId, ..)` or `bot.messages.dm(memberId, ..)` (capability `dms`) |
-| setting the bot's presence or activity ("Listening to …") | `bot.presence.set('online', Activity.listening(..))`; custom status text with `bot.presence.setStatusText(..)` ([Status and presence](/guide/bots/status-and-presence/)) |
-| a voice library and an audio player | `bot.voice.join`, `play`, `enqueue`, … (capability `voice`; the host plays Opus) |
-| your own database, `fetch`, `setTimeout` | `bot.storage`, `bot.http.fetch` (granted hosts only), `bot.timers` |
-| `client.login(..)` at the end of the file | `export const { init, onEvent, onInteraction, onAutocomplete, onTimer, onVoiceEvent } = bot.exports();` |
+| `messageCreate`, `messageReactionAdd` and member-join events | `client.on('messageCreate' \| 'messageReactionAdd' \| 'guildMemberAdd', …)` with the same objects; ask for them in the manifest's `events` |
+| `user.send(..)` for a direct message | the same: `user.send(..)` or `member.send(..)` (capability `dms`) |
+| setting the bot's presence or activity ("Listening to …") | `client.presence.set('online', Activity.listening(..))`; custom status text with `client.presence.setStatusText(..)` ([Status and presence](/guide/bots/status-and-presence/)) |
+| a voice library and an audio player | `client.voice.join`, `play`, `enqueue`, … (capability `voice`; the host plays Opus) |
+| your own database, `fetch`, `setTimeout` | `client.storage` or `Store`, `client.http.fetch` (granted hosts only), `client.timers` or `Scheduler` |
+| `client.login(..)` at the end of the file | `export default client;` |
 
 ## What differs
 
@@ -58,5 +58,8 @@ by changing imports and the entry point:
 - **Your own database and HTTP client** become storage (granted bytes) and HTTP fetch (granted
   hosts only); `setTimeout`/cron become timers. In TypeScript, `setTimeout` never fires.
 - **One handler at a time** per bot instance, and state in fields may vanish on restart.
+- **Calls have already run.** Every host call in TypeScript returns a promise so `await` works,
+  but the call is done when the method returns. There are no collectors and no waiting for a
+  modal: a click or a modal's submit arrives as a new interaction, routed by its custom id.
 - **Not available:** premium buttons, entitlements, pictures on activities, polls, stickers, custom emoji in
   components (Unicode only), webhooks.

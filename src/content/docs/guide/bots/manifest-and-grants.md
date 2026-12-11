@@ -28,15 +28,26 @@ dms = false                        # direct messages with members
 voice = false                      # join voice channels and play audio
 timers = true
 attachments = false                # upload files
+review = false                     # see posts and edits before anyone, allow/block/flag them
 storage_bytes = 1048576            # private storage (≤ 1 GiB)
 network = ["api.open-meteo.com"]   # HTTPS hosts; "*.example.org" allowed as a leading label
+local_network = ["127.0.0.1:8787"] # exact host:port next to the host; http allowed (operator-only)
 
 [limits]                           # requests; the host may lower them
 memory_bytes = 33554432
 cpu_ms = 200
+
+[config.units]                     # settings the owner sets; see "Settings" below
+description = "metric or imperial"
+default = "metric"
+
+[config.api_key]
+description = "Your weather service key"
+secret = true                      # never shown; cannot have a default
 ```
 
-Answering an interaction doesn't need `SEND_MESSAGES`; posting on its own does.
+Answering an interaction doesn't need `SEND_MESSAGES`; posting on its own (`channel.send`,
+`message.reply`) does.
 Ask for the least you need: owners see the request in plain words, and a request for
 `ADMINISTRATOR` or `message_content` is a good reason to refuse a bot.
 
@@ -55,8 +66,10 @@ granted through a **managed role** that only the bot holds; its bits change only
 | `voice` | join voice channels and [play audio](/guide/bots/voice-and-music/) (`[bots] allow_voice`); `CONNECT` and `SPEAK` still apply per channel |
 | `timers` | schedule timers |
 | `attachments` | upload files for its messages |
+| `review` | see posts and edits before anyone else, and allow, block or flag them |
 | `storage_bytes` | the size of its private key-value store |
 | `network` | the internet hosts it may contact over HTTPS |
+| `local_network` | exact `host:port` addresses of servers beside the host, over HTTP or HTTPS ([a server next to the host](/guide/bots/storage-timers-http/#a-server-next-to-the-host-local_network)); only the operator can allow it, and most hosts allow none |
 
 Without `message_content`, the host blanks the content, embeds and attachments of messages delivered
 to the bot, except messages that mention it, reply to it, that it wrote, or that are in a direct
@@ -65,6 +78,24 @@ message with it. Interactions always arrive whole.
 `events` takes the groups `messages`, `reactions`, `members` (needs `members`), `channels`,
 `roles`, `typing`, `presence` (needs `presence`), `community`, `commands` and `dms` (needs `dms`),
 exact event types, or `*`. Unknown names are refused at install. See [Events](/guide/bots/events/).
+
+## Settings (`[config]`)
+
+Settings are values a bot reads at run time: a server address, an API key, a default volume. Each
+key under `[config]` has a `description` shown to the owner (1–200 characters), and either a
+`default` (part of the signed, public manifest) or `secret = true` for tokens and passwords, which
+hosts never show or log. Keys are 1–64 of `a-z`, `0-9` and `_`, starting with a letter; at most 32.
+
+Only whoever controls the host sets the values: the operator on the command line, the owner from
+the app's bot settings. The bot never sets its own. It gets every value when it starts, and again
+whenever the owner changes one, without a restart:
+
+- TypeScript: `client.config.get('units')` from the `init` event on, and the `config` event on a
+  change.
+- Rust: `config.get("units")` in `EventHandler::start`, and `EventHandler::config_update` on a
+  change.
+
+Hosts that predate settings start every bot with the defaults only.
 
 ## The bot card
 

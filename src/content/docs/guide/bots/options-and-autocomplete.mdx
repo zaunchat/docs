@@ -9,17 +9,17 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 ## Option types
 
-| `type` | Kind | TypeScript builder / reader | Rust value |
+| `type` | Kind | TypeScript builder / reader | Rust builder / reader |
 |---|---|---|---|
-| 3 | string | `addStringOption` / `getString` | `OptionValue::Text` |
-| 4 | integer (\|x\| < 2^53) | `addIntegerOption` / `getInteger` | `OptionValue::Integer` |
-| 5 | boolean | `addBooleanOption` / `getBoolean` | `OptionValue::Boolean` |
-| 6 | user | `addUserOption` / `getUser`, `getMember` | `OptionValue::Id` + `resolved.members` |
-| 7 | channel | `addChannelOption` / `getChannel` | `OptionValue::Id` + `resolved.channels` |
-| 8 | role | `addRoleOption` / `getRole` | `OptionValue::Id` + `resolved.roles` |
-| 9 | mentionable | `addMentionableOption` / `getMentionable` | `OptionValue::Id` + a member or role in `resolved` |
-| 10 | number | `addNumberOption` / `getNumber` | `OptionValue::Number` |
-| 11 | attachment | `addAttachmentOption` / `getAttachment` | `OptionValue::Id` + `resolved.attachments` |
+| 3 | string | `addStringOption` / `getString` | `CreateCommandOption::string` / `.string()` |
+| 4 | integer (\|x\| < 2^53) | `addIntegerOption` / `getInteger` | `CreateCommandOption::integer` / `.integer()` |
+| 5 | boolean | `addBooleanOption` / `getBoolean` | `CreateCommandOption::boolean` / `.boolean()` |
+| 6 | user | `addUserOption` / `getUser`, `getMember` | `CreateCommandOption::user` / `.member()` |
+| 7 | channel | `addChannelOption` / `getChannel` | `CreateCommandOption::channel` / `.channel()` |
+| 8 | role | `addRoleOption` / `getRole` | `CreateCommandOption::role` / `.role()` |
+| 9 | mentionable | `addMentionableOption` / `getMentionable` | `CreateCommandOption::mentionable` / `.id()` |
+| 10 | number | `addNumberOption` / `getNumber` | `CreateCommandOption::number` / `.number()` |
+| 11 | attachment | `addAttachmentOption` / `getAttachment` | `CreateCommandOption::attachment` / `.attachment()` |
 
 Types 1 and 2 are sub-commands and groups ([Slash commands](/guide/bots/slash-commands/)).
 
@@ -41,18 +41,21 @@ never receives an integer out of range or a missing required option.
 const what = interaction.options.getString('what', true);    // required: never null
 const minutes = interaction.options.getInteger('minutes') ?? 5;
 const loud = interaction.options.getBoolean('loud') ?? false;
-const who = interaction.options.getUser('who');              // the member, resolved
+const who = interaction.options.getMember('who');            // the member, resolved
 ```
 
 </TabItem>
 <TabItem label="Rust">
 
-The `Options` trait reads options by name:
+`cmd.option(name)` reads an option as the kind it is. Each reader returns a `Result` that fails
+with a sentence the invoker sees ("Missing option `what`.") when the option is absent or of
+another kind, so `?` works. `cmd.get::<T>(name)` returns an `Option` instead.
 
 ```rust
-let what = cmd.str("what").unwrap_or_default();
-let minutes = cmd.int("minutes").unwrap_or(5);
-let loud = cmd.bool("loud").unwrap_or(false);
+let what = cmd.option("what").string()?;              // required: fails only if absent
+let minutes = cmd.option("minutes").integer().unwrap_or(5);
+let loud = cmd.get::<bool>("loud").unwrap_or(false);
+let who = cmd.option("who").member()?;                // the member, resolved
 ```
 
 </TabItem>
@@ -66,64 +69,74 @@ During autocomplete the focused option holds what was typed so far, unvalidated.
 <Tabs syncKey="lang">
 <TabItem label="TypeScript">
 
-The third argument of `bot.command` is the autocomplete handler. Call `respond` **before** any
-`await`: the choices are taken when the handler returns.
+Pass the autocomplete handler as `autocomplete` in the third argument of
+`client.commands.add`. Call `respond` **before** any `await`: the choices are taken when the
+handler returns.
 
 ```ts
-import { Bot, EmbedBuilder, SlashCommandBuilder } from '@zaun/bot';
+import { Client, EmbedBuilder, SlashCommandBuilder } from '@zaun/bot';
 
-const bot = new Bot();
+const client = new Client();
 const cities = ['Berlin', 'Cairo', 'Lagos', 'Lima'];
 
-bot.command(
+client.commands.add(
   new SlashCommandBuilder().setName('weather').setDescription("Today's weather")
-    .addStringOption((o) => o.setName('city').setDescription('Which city').setRequired(true).setAutocomplete()),
-  (interaction) => {
-    if (!interaction.isChatInputCommand()) return;
+    .addStringOption((o) => o.setName('city').setDescription('Which city').setRequired(true).setAutocomplete(true)),
+  async (interaction) => {
     const city = interaction.options.getString('city', true);
-    interaction.reply({ embeds: [new EmbedBuilder().setTitle(`Weather in ${city}`).setDescription('☀️ 24 °C')] });
+    await interaction.reply({ embeds: [new EmbedBuilder().setTitle(`Weather in ${city}`).setDescription('☀️ 24 °C')] });
   },
-  (interaction) => {
-    const typed = interaction.options.getFocused().toLowerCase();
-    interaction.respond(cities.filter((c) => c.toLowerCase().startsWith(typed)).map((c) => ({ name: c, value: c })));
+  {
+    autocomplete: (interaction) => {
+      const typed = interaction.options.getFocused().toLowerCase();
+      return interaction.respond(cities.filter((c) => c.toLowerCase().startsWith(typed)).map((c) => ({ name: c, value: c })));
+    },
   },
 );
 
-export const { init, onEvent, onInteraction, onAutocomplete, onTimer, onVoiceEvent } = bot.exports();
+export default client;
 ```
 
 </TabItem>
 <TabItem label="Rust">
 
-Return the suggestions from `on_autocomplete`; the runtime answers with them.
+Autocomplete arrives in `interaction_create` as `Interaction::Autocomplete`. `query()` is the
+text typed so far (`focused()` gives the option's name too, and `option(name)` the others as
+filled in so far); answer with `respond(choices)`.
 
 ```rust
 use zaun_bot::prelude::*;
-use zaun_bot::types::OptionKind;
 
 #[derive(Default)]
 struct Weather;
 
-impl Bot for Weather {
-    fn commands(&mut self, _: &Config) -> Vec<ApplicationCommand> {
-        let city = CommandOptionBuilder::new(OptionKind::String, "city", "Which city")
+impl EventHandler for Weather {
+    fn commands(&mut self, _: &Config) -> Vec<CreateCommand> {
+        let city = CreateCommandOption::string("city", "Which city")
             .required()
             .autocomplete();
-        vec![SlashCommand::new("weather", "Today's weather").option(city).build()]
+        vec![CreateCommand::new("weather", "Today's weather").option(city)]
     }
 
-    fn on_autocomplete(&mut self, _: Context, cmd: CommandData) -> Vec<Choice> {
-        let typed = cmd.str("city").unwrap_or_default().to_lowercase();
-        ["Berlin", "Cairo", "Lagos", "Lima"]
-            .into_iter()
-            .filter(|c| c.to_lowercase().starts_with(&typed))
-            .map(|c| text_choice(c, c))
-            .collect()
-    }
-
-    fn on_command(&mut self, ctx: Context, cmd: CommandData) {
-        let city = cmd.str("city").unwrap_or("?");
-        let _ = ctx.reply(EmbedBuilder::new().title(format!("Weather in {city}")).description("☀️ 24 °C"));
+    fn interaction_create(&mut self, _: &Context, interaction: Interaction) -> Result {
+        match interaction {
+            Interaction::Autocomplete(a) => {
+                let typed = a.query().to_lowercase();
+                a.respond(
+                    ["Berlin", "Cairo", "Lagos", "Lima"]
+                        .into_iter()
+                        .filter(|c| c.to_lowercase().starts_with(&typed))
+                        .map(|c| text_choice(c, c))
+                        .collect(),
+                );
+            }
+            Interaction::Command(cmd) if cmd.name() == "weather" => {
+                let city = cmd.option("city").string()?;
+                cmd.reply(CreateEmbed::new().title(format!("Weather in {city}")).description("☀️ 24 °C"))?;
+            }
+            _ => {}
+        }
+        Ok(())
     }
 }
 

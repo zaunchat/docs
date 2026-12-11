@@ -1,6 +1,6 @@
 ---
 title: "Voice and music"
-description: "A bot joins a voice channel and plays Opus audio from a URL, from bytes it holds, or from packets it makes; queue, controls and events."
+description: "A bot joins a voice channel and plays Opus audio from a URL, from bytes it holds, or from audio it makes; queue, controls and events."
 sidebar:
   order: 13
 ---
@@ -15,14 +15,14 @@ time; the bot only says what to play, so it never runs a codec, a network stack 
 <TabItem label="TypeScript">
 
 ```ts
-bot.voice.join(channelId);                                       // returns once audio can flow
-bot.voice.play({ url: 'https://music.example.org/intro.opus', title: 'Intro' });
-bot.voice.enqueue({ url: 'https://music.example.org/song.opus', title: 'Song' });
-bot.voice.pause();
-bot.voice.resume();
-bot.voice.skip();
-bot.voice.stop();                                                // and clear the queue
-bot.voice.leave();
+client.voice.join(channelId);                                    // returns once audio can flow
+client.voice.play({ url: 'https://music.example.org/intro.opus', title: 'Intro' });
+client.voice.enqueue({ url: 'https://music.example.org/song.opus', title: 'Song' });
+client.voice.pause();
+client.voice.resume();
+client.voice.skip();
+client.voice.stop();                                             // and clear the queue
+client.voice.leave();
 ```
 
 </TabItem>
@@ -44,8 +44,10 @@ Voice::leave();
 </TabItem>
 </Tabs>
 
-The complete bot is the [music example](/examples/music/): `/join`, `/play`, `/queue`, `/skip`,
-`/pause`, `/resume`, `/stop`, `/leave`, and buttons on the now-playing message.
+The complete bot is the [music example](/examples/music/): `/play` by name or URL (joining the
+caller), `/join`, `/queue`, `/skip`, `/pause`, `/resume`, `/stop`, `/leave`, queue editing,
+`/nowplaying` with a progress bar, `/seek`, `/volume`, `/tone` (low-level audio), and buttons on
+the now-playing message.
 
 ## What the bot needs
 
@@ -64,6 +66,11 @@ network = ["music.example.org"]    # where URLs may be fetched from
 - Playing a URL fetches through the bot's `network` grant, with the same checks as
   [HTTP](/guide/bots/storage-timers-http/): `https://` only, no private addresses, no redirects.
   The server learns the host's network address.
+- A media server beside the host (for example one that turns a search into an audio stream on
+  `127.0.0.1:8787`) needs `local_network = ["127.0.0.1:8787"]` instead; those URLs may be
+  `http://`. Only the operator can allow it
+  ([a server next to the host](/guide/bots/storage-timers-http/#a-server-next-to-the-host-local_network)).
+- The host needs a TURN relay (or direct voice) for bots to join voice.
 
 ## Audio sources
 
@@ -71,7 +78,8 @@ Nothing is transcoded: audio is **Opus**, the codec every Zaun client plays.
 
 | Source | TypeScript | Rust | Notes |
 |---|---|---|---|
-| An `https://` Ogg Opus file or stream (`.opus`, or `.ogg` holding Opus) | `play({ url })`, `enqueue({ url })`, or a plain URL string | `Voice::play_url`, `Voice::enqueue_url` | fetched by the host as it plays; ≤ 128 MiB |
+| An `https://` Ogg Opus file or stream (`.opus`, or `.ogg` holding Opus) | `play({ url })`, `enqueue({ url })` | `Voice::play_url`, `Voice::enqueue_url` | fetched by the host as it plays; ≤ 128 MiB |
+| An `https://` WebM Opus file or stream (`audio/webm`) | the same | the same | needs host support (unpacking only); elsewhere a track error |
 | Ogg Opus bytes the bot holds | `play({ ogg: bytes })` | `Voice::play_ogg` | ≤ 16 MiB per call |
 | Opus packets the bot makes | `play({ pushed: true })`, `push(packets)`, `endStream()` | `Voice::start_stream`, `Voice::push_opus`, `Voice::end_stream` | 2.5–120 ms per packet, ≤ 1 000 bytes; `BUSY` past 3 s buffered |
 
@@ -81,16 +89,148 @@ To play MP3, FLAC or anything else, convert it to Opus once, before publishing i
 ffmpeg -i song.flac -c:a libopus -b:a 128k -vbr on -frame_duration 20 song.opus
 ```
 
-A bot that synthesises audio (text to speech, tones) encodes Opus itself and pushes packets. A push
-returns how many milliseconds are buffered; past 3 s it fails with `BUSY`, so push again on the
-next [timer](/guide/bots/storage-timers-http/).
+On a host without WebM support, repackage WebM Opus as Ogg instead. It is fast, because the audio
+is not re-encoded:
+
+```sh
+ffmpeg -i in.webm -c:a copy -f ogg out.opus
+```
+
+A bot that pushes packets gets back how many milliseconds are buffered; past 3 s the push fails
+with `BUSY`, so push again later. The [low-level audio stream](#low-level-audio) paces this for you.
+
+## Joining the caller
+
+An interaction's member record says which voice channel the invoker is in, so `/play` can follow
+them instead of asking for `/join`:
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+if (!client.voice.state().channel) {
+  const channel = interaction.member.voice.channelId;
+  if (!channel) throw new UserError('Join a voice channel first.');   // answered ephemerally
+  client.voice.join(channel);
+}
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+if Voice::state().channel.is_none() {
+    let Some(channel) = cmd.member().voice().channel_id() else {
+        return Err("Join a voice channel first.".into());   // answered ephemerally
+    };
+    Voice::join(channel)?;
+}
+```
+
+</TabItem>
+</Tabs>
 
 ## Queue and state
 
-Playing replaces the current track; enqueueing adds to the queue (≤ 100 tracks). The state
-(`bot.voice.state()` in TypeScript, `Voice::state()` in Rust) answers the channel, the player's
-status (idle, playing, paused, or auto-paused while nobody can hear), the current title and the
-queued titles.
+Playing replaces the current track; enqueueing adds to the queue (≤ 100 tracks). The queue can be
+edited while it plays. Indexes are 0-based, and index 0 plays next:
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+client.voice.remove(0);                                          // the next track; returns its title
+client.voice.moveTrack(2, 0);                                    // the third plays next
+client.voice.shuffle();
+client.voice.clearQueue();                                       // the current track plays on
+client.voice.setLoop('queue');                                   // 'off', 'track' or 'queue'
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+use zaun_bot::voice::LoopMode;
+
+Voice::remove(0)?;                                                // the next track; returns its title
+Voice::move_track(2, 0)?;                                         // the third plays next
+Voice::shuffle()?;
+Voice::clear_queue()?;                                            // the current track plays on
+Voice::set_loop(LoopMode::Queue)?;                                // Off, Track or Queue
+```
+
+</TabItem>
+</Tabs>
+
+The state (`client.voice.state()` in TypeScript, `Voice::state()` in Rust) answers the channel,
+the player's status (idle, playing, paused, or auto-paused while nobody can hear), the current
+title, the queued titles, the loop mode, the `participants` (everyone else in the bot's channel),
+and how far the current track has played and how long it is (none for live streams). That is
+enough for a progress bar, and for seeking:
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+const s = client.voice.state();                                  // positionMs and durationMs
+client.voice.seek(90_000);                                       // jump to 1:30
+client.voice.setVolume(150);                                     // ZaunError UNSUPPORTED until the host can
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+let s = Voice::state();                                           // position_ms, duration_ms
+Voice::seek(90_000)?;                                             // jump to 1:30
+Voice::set_volume(150)?;                                          // UNSUPPORTED until the host can
+```
+
+</TabItem>
+</Tabs>
+
+A host that can't do one of these yet answers `UNSUPPORTED` (`isUnsupported()` on a TypeScript
+`ZaunError`, `is_unsupported()` in Rust): tell the member, and keep the other commands working, as
+the music example does. Live streams and pushed audio never seek. The volume (0–200 %, 100 on
+join) needs an Opus encoder in the host, which today's hosts don't have; call it anyway, and the
+same bot gets volume when its host gains one.
+
+## Low-level audio
+
+A bot that makes its own sound (a synthesiser, text to speech, a format it decodes itself) writes
+the audio through the `audio` stream instead of playing tracks:
+
+<Tabs syncKey="lang">
+<TabItem label="TypeScript">
+
+```ts
+client.audio.open({ format: { pcm: { sampleRate: 48000, channels: 1 } }, lowWaterMs: 200 });
+client.audio.writePcm(samples);                       // an Int16Array; BUSY past 3 s
+client.on('audioLow', () => client.audio.writePcm(nextChunk()));
+client.audio.close();                                 // drains first; close(false) stops at once
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+use zaun_bot::Audio;
+
+Audio::open_pcm(48_000, 1, Some("Announcement"))?;   // 16-bit PCM; the host encodes it to Opus
+Audio::write_pcm(&samples)?;                          // returns the ms buffered; BUSY past 3 s
+// ... on VoiceEvent::AudioLow(_), write the next chunk ...
+Audio::close(true);                                   // after the buffer has played
+```
+
+</TabItem>
+</Tabs>
+
+- Opening the stream pauses the player; closing it resumes the player.
+- The host buffers up to 3 s. When less than the low-water mark (200 ms by default) is left, it
+  sends an audio-low event. Write about 0.5 s each time and the audio never gaps, with no timers.
+- PCM needs an Opus encoder in the host, like the volume; Opus packets the bot encodes itself
+  (`writeOpus`, `Audio::write_opus`) work wherever voice works.
+- Output only: bots never receive members' audio.
 
 ## Events
 
@@ -98,20 +238,42 @@ queued titles.
 <TabItem label="TypeScript">
 
 ```ts
-bot.on('trackStart', (title) => bot.log.info(`now playing ${title ?? 'a track'}`));
-bot.on('trackEnd', (title) => bot.log.info(`finished ${title ?? 'a track'}`));
-bot.on('trackError', (text) => bot.log.warn(text));
-bot.on('voiceEnd', (reason) => bot.log.info('left voice', reason));
+client.on('trackStart', (title) => client.log.info(`now playing ${title ?? 'a track'}`));
+client.on('trackEnd', (title) => client.log.info(`finished ${title ?? 'a track'}`));
+client.on('trackError', (text) => client.log.warn(text));
+client.on('voiceMemberLeave', () => {
+  if (client.voice.state().participants.length === 0) client.voice.leave();   // alone: leave
+});
+client.on('voiceEnd', (reason) => client.log.info('left voice', reason));
 ```
 
-`voiceEvent` sees every one; also `voiceMemberJoin` and `voiceMemberLeave`. Every TypeScript bot's
-entry exports `onVoiceEvent` for this.
+`voiceEvent` sees every one; also `voiceMemberJoin`, `queueEnd`, `audioLow` and `audioClose`.
+`export default client` exports the bot's `onVoiceEvent` for this.
 
 </TabItem>
 <TabItem label="Rust">
 
-Implement `Bot::on_voice_event`; the event is one of `TrackStart(title)`, `TrackEnd(title)`,
-`TrackError(text)`, `MemberJoined(id)`, `MemberLeft(id)` or `Ended(reason)`.
+```rust
+fn voice_event(&mut self, ctx: &Context, event: VoiceEvent) -> Result {
+    match event {
+        VoiceEvent::TrackStart(title) => {
+            ctx.log().info(format!("now playing {}", title.unwrap_or_default()));
+        }
+        VoiceEvent::TrackError(text) => ctx.log().warn(format!("track failed: {text}")),
+        // Alone in the channel: leave.
+        VoiceEvent::MemberLeft(_) if Voice::state().participants.is_empty() => Voice::leave(),
+        VoiceEvent::Ended(reason) => {
+            ctx.log().info(format!("left voice: {}", reason.unwrap_or_default()));
+        }
+        _ => {}
+    }
+    Ok(())
+}
+```
+
+`EventHandler::voice_event` gets one of `TrackStart(title)`, `TrackEnd(title)`,
+`TrackError(text)`, `MemberJoined(id)`, `MemberLeft(id)`, `Ended(reason)`, `QueueEnded`,
+`AudioLow(ms)` or `AudioClosed`.
 
 </TabItem>
 </Tabs>
@@ -122,6 +284,8 @@ Implement `Bot::on_voice_event`; the event is one of `TrackStart(title)`, `Track
 | track error | a track could not be fetched or read (the text names no URL) |
 | member joined / member left | someone joined or left the bot's channel |
 | ended | the bot's stay ended: it left, was moved or disconnected by a moderator, or the host or relay went away |
+| queue ended | the last track played out with nothing queued and no loop; not after stop or leave |
+| audio low / audio closed | the low-level audio stream wants more audio, or it closed |
 
 ## How it works
 
@@ -133,5 +297,7 @@ speaking. Incoming audio is never decrypted: a bot joins deafened.
 
 ## Not yet
 
-- **Volume** and formats other than Opus: both need an Opus encoder in the host.
-- **Listening** (speech recognition, recording): a bot joins deafened.
+- **Volume** and formats other than Opus: both need an Opus encoder in the host. (WebM Opus is
+  Opus, so it needs only unpacking.)
+- **Listening** (speech recognition, recording): a bot joins deafened, and the audio stream is
+  output only.

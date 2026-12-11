@@ -15,7 +15,7 @@ Embeds are rich cards attached to a message:
 ```ts
 import { EmbedBuilder } from '@zaun/bot';
 
-interaction.reply({
+await interaction.reply({
   embeds: [
     new EmbedBuilder()
       .setTitle('Build #412 passed')
@@ -31,12 +31,14 @@ interaction.reply({
 });
 ```
 
+`send`, `reply`, `edit` and `followUp` all take `embeds`; an `EmbedBuilder` on its own works too.
+
 </TabItem>
 <TabItem label="Rust">
 
 ```rust
-let _ = ctx.reply(
-    EmbedBuilder::new()
+cmd.reply(
+    CreateEmbed::new()
         .title("Build #412 passed")
         .url("https://ci.example.org/412")
         .description("All 1 204 tests green.")
@@ -44,8 +46,12 @@ let _ = ctx.reply(
         .field("Duration", "6 min", true)
         .field("Commit", "`995900c`", true)
         .footer("CI bot"),
-);
+)?;
 ```
+
+A `CreateEmbed` converts into a message on its own. To add text or more embeds, use
+`CreateReply::new().content(..).embed(..)` (or `.embeds([..])`); a channel's `send` takes the
+same.
 
 </TabItem>
 </Tabs>
@@ -61,8 +67,10 @@ let _ = ctx.reply(
 ## Rules
 
 - **Pictures** (image, thumbnail, author and footer icons) are **attachments of the same message**,
-  never URLs. Upload them first (needs the `attachments` capability): `bot.messages.upload(..)` in
-  TypeScript, `zaun_bot::messages::upload` in Rust; then `setImage(attachmentId)`.
+  never URLs. Upload them first (needs the `attachments` capability) with the low-level
+  `messages.upload(channelId, name, mime, bytes)` from `@zaun/bot/raw` in TypeScript, or
+  `zaun_bot::raw::messages::upload` in Rust; then pass the attachment id to `setImage(..)` /
+  `.image(..)` (`setThumbnail` / `.thumbnail(..)` for the small picture).
 - **Links** are `https://` only, with no user name or password, and open only when clicked.
 - An embed must show something: a title, description, author, footer, picture or field.
 - Embeds need the `EMBED_LINKS` permission.

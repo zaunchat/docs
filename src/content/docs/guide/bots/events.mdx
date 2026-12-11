@@ -1,6 +1,6 @@
 ---
 title: "Events"
-description: "Follow what happens in the community: messages, reactions, members, channels, roles, typing, presence and direct messages."
+description: "Follow what happens in the community: messages, reactions, members, channels, roles, typing, presence, voice, invitations and direct messages."
 sidebar:
   order: 10
 ---
@@ -29,7 +29,7 @@ members = true   # needed for the members group
 |---|---|---|
 | `messages` | `message.created`, `message.updated`, `message.deleted`, `messages.bulk_deleted` | — |
 | `reactions` | `reaction.added`, `reaction.removed` | — |
-| `members` | `member.joined`, `member.updated`, `member.left`, `member.removed`, `member.roles_updated`, `member.timed_out` | capability `members` |
+| `members` | `member.joined`, `member.updated`, `member.left`, `member.removed`, `member.roles_updated`, `member.timed_out`, `member.banned`, `member.unbanned` | capability `members`; the two ban events only to a bot holding `BAN_MEMBERS` or `VIEW_AUDIT_LOG` |
 | `channels` | `channel.created`, `channel.updated`, `channel.deleted`, `channel.reordered` | — |
 | `roles` | `role.created`, `role.updated`, `role.deleted`, `role.reordered` | — |
 | `typing` | `signal.typing` | — |
@@ -37,44 +37,55 @@ members = true   # needed for the members group
 | `community` | `community.updated` | — |
 | `commands` | `command.updated` | — |
 | `dms` | `dm.created`, `dm.closed` | capability `dms` |
+| `voice` | `voice.joined`, `voice.updated`, `voice.left` | — |
+| `invites` | `invite.created`, `invite.used` | capability `members`, and only to a bot holding `MANAGE_INVITES` |
+| `automod` | `automod.alert`, `automod.rules_updated` | a host that runs zaun:bot 1.1 (zaun-host 0.10.0 or newer); an alert reaches a bot that can view its alert channel, rule changes a bot holding `MANAGE_COMMUNITY` |
 
 **Message content.** Without the `message_content` capability, other members' messages arrive with
 empty content, no embeds and no attachments, except messages that mention the bot, reply to it, or
 are in a direct message with it. Every member can see on the bot card whether a bot reads all
-messages.
+messages. A bot holding `message_content` always gets the two deletion events, whatever its
+`events` say: a bot that keeps message content must drop what they name.
+
+**Who wrote it.** On zaun-host after 0.11.0, message and reaction events come with the member they
+name (id, bot id, display name and roles). The SDK keeps it in its
+[member cache](/guide/bots/members/) before your handler runs, so telling people from bots needs no
+host call.
 
 ## Handlers
 
 The `ready` event always comes first, once the bot's connection is up, with its own ids and
-community. Every handler gets an **event context** to act with.
+community. Each handler gets the objects the event is about, and those objects act on their own:
+`message.reply(..)`, `member.send(..)`.
 
 <Tabs syncKey="lang">
 <TabItem label="TypeScript">
 
 ```ts
-import { Bot } from '@zaun/bot';
+import { Client } from '@zaun/bot';
 
-const bot = new Bot();
+const client = new Client();
 
-bot.on('ready', (me) => bot.log.info(`up as ${me.memberId}`));
+client.on('ready', (c) => c.log.info(`up as ${c.user?.id}`));
 
-bot.on('messageCreate', (message, ctx) => {
-  if (ctx.isMe(message.authorId)) return; // never answer yourself
+client.on('messageCreate', async (message) => {
+  if (message.author.id === client.user?.id) return; // never answer yourself
   if (message.content.includes('hello')) {
-    ctx.react(message, '👋');
-    ctx.reply(message, 'Hello!');
+    await message.react('👋');
+    await message.reply('Hello!');
   }
-  if (message.isDM) ctx.send(message.channelId, 'Thanks for writing.');
+  if (message.isDM) await message.channel.send('Thanks for writing.');
 });
 
-bot.on('memberAdd', (member, ctx) => {
-  ctx.dm(member.memberId, 'Welcome!'); // capability `dms`
+client.on('guildMemberAdd', async (member) => {
+  await member.send('Welcome!'); // capability `dms`
 });
 
-export const { init, onEvent, onInteraction, onAutocomplete, onTimer, onVoiceEvent } = bot.exports();
+export default client;
 ```
 
-`init` runs earlier, when the instance starts; `ready` tells the bot who it is (`bot.me`).
+`init` fires earlier, when the instance starts; after `ready`, `client.user` is the bot itself.
+Calls that reach the host return Promises, and a refusal rejects with `ZaunAPIError`.
 
 </TabItem>
 <TabItem label="Rust">
@@ -85,67 +96,94 @@ use zaun_bot::prelude::*;
 #[derive(Default)]
 struct Greeter;
 
-impl Bot for Greeter {
-    fn on_message_create(&mut self, ctx: EventContext, message: Message, is_dm: bool) {
+impl EventHandler for Greeter {
+    fn message_create(&mut self, ctx: &Context, message: Message) -> Result {
         if ctx.is_me(&message.author_id) {
-            return; // never answer yourself
+            return Ok(()); // never answer yourself
         }
         if message.content.contains("hello") {
-            let _ = ctx.react(&message, "👋");
-            let _ = ctx.reply_to(&message, "Hello!");
+            message.react("👋")?;
+            message.reply("Hello!")?;
         }
-        if is_dm {
-            let _ = ctx.send(&message.channel_id, "Thanks for writing.");
-        }
+        Ok(())
     }
 
-    fn on_member_join(&mut self, ctx: EventContext, member: Member) {
-        let _ = ctx.dm(&member.member_id, "Welcome!"); // capability `dms`
+    fn direct_message(&mut self, ctx: &Context, message: Message) -> Result {
+        if !ctx.is_me(&message.author_id) {
+            ctx.send(&message.channel_id, "Thanks for writing.")?;
+        }
+        Ok(())
+    }
+
+    fn member_add(&mut self, _: &Context, member: Member) -> Result {
+        member.send("Welcome!")?; // capability `dms`
+        Ok(())
     }
 }
 
 export_bot!(Greeter);
 ```
 
-To see events before the typed handlers, override `on_event(ctx, event)`; call
-`zaun_bot::dispatch(self, ctx, event)` to keep the typed handlers too.
+`EventHandler` has one method per event, each with a default that does nothing. Every handler
+gets the bot's `Context` and returns `Result`, so `?` works on every call; an error goes to the
+bot's log. `start` runs earlier, when the instance starts. To see every event before its handler,
+implement `before_event(ctx, &event)`; the typed handler still runs after it.
 
 </TabItem>
 </Tabs>
 
 ## Every event
 
-| TypeScript `bot.on(..)` | Rust handler | Group |
+| TypeScript `client.on(..)` | Rust `EventHandler` method | Group |
 |---|---|---|
-| `ready` | `on_ready` | always |
-| `messageCreate`, `messageUpdate`, `messageDelete`, `messageDeleteBulk` (messages carry `isDM`) | `on_message_create`, `on_message_update`, `on_message_delete`, `on_message_delete_bulk` | `messages` |
-| `messageReactionAdd`, `messageReactionRemove` | `on_reaction_add`, `on_reaction_remove` | `reactions` |
-| `memberAdd`, `memberUpdate`, `memberRemove` | `on_member_join`, `on_member_update`, `on_member_leave` | `members` |
-| `removed` (this bot was kicked or banned) | `on_removed` | `members` |
-| `memberRolesUpdate`, `memberTimeout` | `on_member_roles_update`, `on_member_timeout` | `members` |
-| `channelCreate`, `channelUpdate`, `channelDelete` | `on_channel_create`, `on_channel_update`, `on_channel_delete` | `channels` |
-| `roleCreate`, `roleUpdate`, `roleDelete` | `on_role_create`, `on_role_update`, `on_role_delete` | `roles` |
-| `typingStart` | `on_typing_start` | `typing` |
-| `presenceUpdate` (`{ memberId, status, activity }`; see [Status and presence](/guide/bots/status-and-presence/#other-members-presence)) | `on_presence_update` | `presence` |
-| `communityUpdate` | `on_community_update` | `community` |
-| `commandsUpdate` | `on_commands_update` | `commands` |
-| `dmCreate`, `dmDelete` | `on_dm_open`, `on_dm_close` | `dms` |
-| `raw` (anything without a typed event, such as `channel.reordered`) | `on_raw` | — |
+| `ready` | `ready` | always |
+| `init`, `config` (the owner changed the configuration) | `start`, `config_update` | always |
+| `messageCreate` (messages carry `isDM`), `messageUpdate(old, new)`, `messageDelete`, `messageDeleteBulk` | `message_create`, `direct_message` (a DM; by default it calls `message_create`), `message_update`, `message_delete`, `message_delete_bulk` | `messages` |
+| `messageReactionAdd`, `messageReactionRemove` (`reaction, user`) | `reaction_add`, `reaction_remove` | `reactions` |
+| `guildMemberAdd`, `guildMemberUpdate(old, new)`, `guildMemberRemove` | `member_add`, `member_update`, `member_remove` | `members` |
+| `guildMemberUpdate` (`newMember.roles`, `newMember.communicationDisabledUntilTimestamp`) | `member_roles_update`, `member_timeout` | `members` |
+| `guildBanAdd`, `guildBanRemove` | `ban_add`, `ban_remove` | `members` |
+| `guildDelete(community, reason)` (this bot was kicked or banned) | `removed` | `members` |
+| `channelCreate`, `channelUpdate`, `channelDelete` | `channel_create`, `channel_update`, `channel_delete` | `channels` |
+| `roleCreate`, `roleUpdate`, `roleDelete` | `role_create`, `role_update`, `role_delete` | `roles` |
+| `typingStart` | `typing_start` | `typing` |
+| `presenceUpdate(old, new)` (see [Status and presence](/guide/bots/status-and-presence/#other-members-presence)) | `presence_update` | `presence` |
+| `guildUpdate(old, community)` | `community_update` | `community` |
+| `commandsUpdate` | `commands_update` | `commands` |
+| `dmCreate`, `dmDelete` | `dm_open`, `dm_close` | `dms` |
+| `voiceStateUpdate(old, new)` | `voice_state_update` | `voice` |
+| `inviteCreate`, `inviteUse` | `invite_create`, `invite_use` | `invites` |
+| `autoModerationActionExecution` | `automod_action` (feature `json`) | `automod` |
+| `raw` (anything without a typed event, such as `channel.reordered`) | `raw` | — |
 
-TypeScript also has `interactionCreate`, `timer`, `voiceEvent` (and `trackStart`, `trackEnd`, …;
-see [Voice and music](/guide/bots/voice-and-music/)) and `error`.
+Both also have `interactionCreate` / `interaction_create` and `timer`, and the bot's own voice
+events (`voiceEvent`, `trackStart`, `trackEnd`, … in TypeScript, `voice_event` in Rust; see
+[Voice and music](/guide/bots/voice-and-music/)). TypeScript has `error` for a listener that threw.
 
-## The event context
+## Acting on events
+
+Members and messages carry their own actions, in events, in interactions and in what the bot
+reads:
 
 | TypeScript | Rust | Does |
 |---|---|---|
-| `ctx.send(channelId, reply)` | `ctx.send(channel_id, reply)` | posts a message |
-| `ctx.reply(message, reply)` | `ctx.reply_to(&message, reply)` | posts a reply in the message's channel |
-| `ctx.react(message, emoji)` | `ctx.react(&message, emoji)` | adds a reaction |
-| `ctx.delete(message)` | `ctx.delete_message(&message)` | deletes it (the bot's own, or any with `MANAGE_MESSAGES`) |
-| `ctx.dm(memberId, reply)` | `ctx.dm(member_id, reply)` | sends a [direct message](/guide/bots/direct-messages/) |
-| `ctx.isMe(memberId)` | `ctx.is_me(member_id)` | whether that is the bot itself |
-| `ctx.setPresence(status, activity?)`, `ctx.setStatusText(text)` | `zaun_bot::presence::set(..)`, `presence::set_status_text(..)` | sets the bot's own [status and presence](/guide/bots/status-and-presence/) |
+| `message.reply(payload)` | `message.reply(reply)` | posts a reply in the message's channel |
+| `message.react(emoji)` | `message.react(emoji)` | adds a reaction |
+| `message.edit(payload)`, `message.delete()` | `message.edit(reply)`, `message.delete()` | the bot's own messages (or any, with `MANAGE_MESSAGES`, for delete) |
+| `member.send(payload)` | `member.send(reply)` | sends a [direct message](/guide/bots/direct-messages/) |
+| `member.roles.add(id)`, `member.kick(reason?)` | `member.roles().add(id)`, `member.kick(reason)` | roles and moderation, checked like any member's |
+
+When the bot holds only an id:
+
+| TypeScript | Rust | Does |
+|---|---|---|
+| `(await client.channels.fetch(id))` then `channel.send(payload)` once `channel.isTextBased()` | `ctx.send(channel_id, reply)`, `ctx.channel(id).send(reply)` | posts a message |
+| `channel.messages.react(id, emoji)`, `channel.messages.delete(id)` | `ctx.channel(id).messages().fetch(&message_id)?` then `.react(..)`, `.delete()` | acts on a message by id |
+| `(await client.users.fetch(id)).send(payload)` | `ctx.dm(member_id, reply)` | sends a direct message |
+| `client.community.members.fetch(id)` | `ctx.community().members().fetch(id)` | the whole member |
+| `message.author.id === client.user?.id` | `ctx.is_me(member_id)` | whether that is the bot itself |
+| `client.presence.set(status, activity?)`, `client.presence.setStatusText(text)` | `zaun_bot::presence::set(..)`, `presence::set_status_text(..)` | sets the bot's own [status and presence](/guide/bots/status-and-presence/) |
+| `client.log.info(..)` | `ctx.log().info(..)` | writes to the bot's log |
 
 Handlers run one at a time, so keep them short: long work blocks the bot's next events and
 interactions. Every call is an ordinary command on the bot's member, checked by the host's

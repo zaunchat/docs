@@ -21,7 +21,7 @@ import {
   TextInputStyle,
 } from '@zaun/bot';
 
-interaction.showModal(new ModalBuilder().setCustomId('report').setTitle('Report a problem')
+await interaction.showModal(new ModalBuilder().setCustomId('report').setTitle('Report a problem')
   .addTextDisplayComponents(new TextDisplayBuilder().setContent('Tell us what happened. Moderators will read it.'))
   .addTextInput('Summary', new TextInputBuilder().setCustomId('summary').setStyle(TextInputStyle.Short).setMinLength(5).setMaxLength(80))
   .addTextInput('Details', new TextInputBuilder().setCustomId('details').setStyle(TextInputStyle.Paragraph).setRequired(false))
@@ -33,43 +33,61 @@ interaction.showModal(new ModalBuilder().setCustomId('report').setTitle('Report 
 <TabItem label="Rust">
 
 ```rust
-let modal = Modal::new("report", "Report a problem")
+let modal = CreateModal::new("report", "Report a problem")
     .text("Tell us what happened. Moderators will read it.")
-    .input("Summary", TextInput::short("summary").length(5, 80))
-    .input("Details", TextInput::paragraph("details").required(false))
-    .select("Area", Select::strings("area", &[("Chat", "chat"), ("Voice", "voice")]));
-ctx.show_modal(modal)?;
+    .input("Summary", CreateInputText::short("summary").length(5, 80))
+    .input("Details", CreateInputText::paragraph("details").required(false))
+    .select("Area", CreateSelectMenu::strings("area", &[("Chat", "chat"), ("Voice", "voice")]));
+cmd.show_modal(modal)?;
 ```
 
 </TabItem>
 </Tabs>
 
+Commands and component clicks can open a modal (`showModal` / `show_modal`). It must be the
+**first** answer: once the interaction is answered or deferred, the host refuses a modal.
+
 ## Reading the submission
+
+A bot can't wait for the form inside the handler that opened it: the submit arrives later, as a
+new interaction with the modal's custom id.
 
 <Tabs syncKey="lang">
 <TabItem label="TypeScript">
 
 ```ts
-bot.modal('report', (interaction) => {
+client.modals.add('report', async (interaction) => {
   const summary = interaction.fields.getTextInputValue('summary');
   const details = interaction.fields.getTextInputValue('details') || '(none)';
   const area = interaction.fields.getStringSelectValues('area')[0];
-  interaction.reply({ content: `Thanks! We got: ${summary} (${area})`, ephemeral: true });
+  await interaction.reply({ content: `Thanks! We got: ${summary} (${area})`, ephemeral: true });
 });
 ```
 
-Also `getRadioValue`, `getCheckbox`, `getSelectedMembers` and `getUploadedFiles`.
+`client.modals.add` matches custom ids as `client.components.add` does. `interaction.fields` also
+has `getRadioValue`, `getCheckbox`, `getSelectedMembers` and `getUploadedFiles`.
 
 </TabItem>
 <TabItem label="Rust">
 
 ```rust
-fn on_modal(&mut self, ctx: Context, modal: ModalData) {
-    let summary = modal.text("summary").unwrap_or_default();
-    let details = modal.text("details").unwrap_or("(none)");
-    let _ = ctx.reply_ephemeral(format!("Thanks! We got: {summary}"));
+fn interaction_create(&mut self, _: &Context, interaction: Interaction) -> Result {
+    if let Interaction::Modal(form) = interaction
+        && form.custom_id() == "report"
+    {
+        let summary = form.value("summary").unwrap_or_default();
+        let details = form.value("details").unwrap_or("(none)");
+        let area = form.values("area").first().cloned().unwrap_or_default();
+        let text = format!("Thanks! We got: {summary} ({area})");
+        form.reply(CreateReply::new().content(text).ephemeral(true))?;
+    }
+    Ok(())
 }
 ```
+
+The submit is an `Interaction::Modal`, a `ModalInteraction`: `custom_id()`, `value(id)` (a text
+input or a single choice) and `values(id)` (every choice), with the usual answers (`reply`,
+`defer`, and `update` for a modal opened from a component).
 
 </TabItem>
 </Tabs>

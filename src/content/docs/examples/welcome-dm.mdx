@@ -17,58 +17,74 @@ Source in zaun-bot: [`examples/ts/welcome-dm`](https://github.com/zaunchat/zaun-
 <TabItem label="TypeScript">
 
 ```ts title="src/index.ts"
-// Welcomes every new member with a direct message, answers what they write back, and offers
-// `/dm-me` to open the conversation on demand.
-import { Bot, SlashCommandBuilder, ZaunError } from '@zaun/bot';
+// Welcomes every new member with a direct message, answers what they write back, answers a
+// mention in a channel by mentioning its author back, and offers `/dm-me` to open the
+// conversation on demand. Written on the object layer: `Client`, its events and objects.
+import { Client, SlashCommandBuilder, ZaunAPIError } from '@zaun/bot';
 
-const bot = new Bot();
+const client = new Client();
 let greeted = 0;
 
-bot.on('ready', (me) => bot.log.info(`welcome bot ${me.memberId} is up`));
+client.on('ready', (c) => c.log.info(`welcome bot ${c.user?.id} is up`));
 
-bot.on('memberAdd', (member, ctx) => {
-  if (member.botId) return;
+client.on('guildMemberAdd', async (member) => {
+  if (member.user.bot) return;
   try {
-    ctx.dm(member.memberId, `Welcome, ${member.displayName}! Reply here if you have a question, or type \`rules\` to see them.`);
+    await member.send(`Welcome, ${member.displayName}! Reply here if you have a question, or type \`rules\` to see them.`);
     greeted += 1;
   } catch (e) {
     // The member turned DMs from bots off: respect it.
-    bot.log.info(`no welcome DM for ${member.memberId}: ${e instanceof ZaunError ? e.code : e}`);
+    client.log.info(`no welcome DM for ${member.id}: ${e instanceof ZaunAPIError ? e.code : e}`);
   }
 });
 
-bot.on('messageCreate', (message, ctx) => {
-  if (!message.isDM || ctx.isMe(message.authorId)) return;
+client.on('messageCreate', async (message) => {
+  // The bot itself and other bots get no answer (no host call: the client knows the author).
+  if (message.author.bot) return;
+  if (message.inGuild()) {
+    // In a channel, answer whoever mentions the bot (by name or by one of its roles; not
+    // `@everyone`), and mention them back so they are notified.
+    if (message.mentionsMe() && !message.mentions.everyone) {
+      await message.reply({ content: `Hi ${message.author}! Use /dm-me to talk in private.`, allowedMentions: { users: [message.author.id] } });
+    }
+    return;
+  }
   const answer = message.content.trim().toLowerCase() === 'rules'
     ? '1. Be kind. 2. No spam. 3. Have fun.'
     : 'Thanks! A moderator will read this soon.';
-  ctx.reply(message, answer);
+  await message.reply(answer);
 });
 
-bot.command(new SlashCommandBuilder().setName('dm-me').setDescription('Get a direct message from the welcome bot'), (i) => {
+client.commands.add(new SlashCommandBuilder().setName('dm-me').setDescription('Get a direct message from the welcome bot'), async (interaction) => {
   try {
-    bot.messages.dm(i.member.memberId, 'Hi! What can I help you with?');
-    i.reply({ content: 'Check your direct messages.', ephemeral: true });
+    await interaction.user.send('Hi! What can I help you with?');
+    await interaction.reply({ content: 'Check your direct messages.', ephemeral: true });
   } catch {
-    i.reply({ content: "I can't message you: you have direct messages from bots turned off.", ephemeral: true });
+    await interaction.reply({ content: "I can't message you: you have direct messages from bots turned off.", ephemeral: true });
   }
 });
 
-bot.command(new SlashCommandBuilder().setName('greeted').setDescription('How many members I welcomed'), (i) => {
-  i.reply({ content: `I welcomed ${greeted} member(s) since I started.`, ephemeral: true });
-});
+client.commands.add(new SlashCommandBuilder().setName('greeted').setDescription('How many members I welcomed'), (interaction) =>
+  interaction.reply({ content: `I welcomed ${greeted} member(s) since I started.`, ephemeral: true }));
 
-export const { init, onEvent, onInteraction, onAutocomplete, onTimer, onVoiceEvent } = bot.exports();
+export default client;
 ```
 
 </TabItem>
 <TabItem label="Rust">
 
 ```rust title="src/lib.rs"
-//! Welcomes every new member with a direct message, answers what they write back, and offers
-//! `/dm-me` to open the conversation on demand.
+//! Welcomes every new member with a direct message (with a button that shows the rules),
+//! answers what they write back, answers a mention in a channel by mentioning its author back,
+//! and offers `/dm-me` to open the conversation on demand.
+//!
+//! The objects act on their own (`member.send`, `message.reply`, `cmd.reply`), and the SDK's
+//! member cache tells people from bots (`message.author().is_bot()`) and knows the bot's own
+//! roles for mentions, with nothing to keep here.
 
 use zaun_bot::prelude::*;
+
+const RULES: &str = "1. Be kind. 2. No spam. 3. Have fun.";
 
 #[derive(Default)]
 struct Welcome {
@@ -76,52 +92,90 @@ struct Welcome {
     greeted: u32,
 }
 
-impl Bot for Welcome {
-    fn commands(&mut self, _: &Config) -> Vec<ApplicationCommand> {
-        vec![SlashCommand::new("dm-me", "Get a direct message from the welcome bot").build()]
+fn rules_button() -> CreateActionRow {
+    CreateActionRow::new().button(CreateButton::secondary("rules", "Show the rules"))
+}
+
+impl EventHandler for Welcome {
+    fn commands(&mut self, _: &Config) -> Vec<CreateCommand> {
+        vec![CreateCommand::new(
+            "dm-me",
+            "Get a direct message from the welcome bot",
+        )]
     }
 
-    fn on_ready(&mut self, _: EventContext, me: Ready) {
-        log_info!("welcome bot {} is up", me.member_id);
+    fn ready(&mut self, ctx: &Context, me: Ready) -> Result {
+        ctx.log()
+            .info(format!("welcome bot {} is up", me.member_id));
+        Ok(())
     }
 
-    fn on_member_join(&mut self, ctx: EventContext, member: Member) {
-        if member.bot_id.is_some() {
-            return;
+    fn member_add(&mut self, ctx: &Context, member: Member) -> Result {
+        if member.is_bot() {
+            return Ok(());
         }
         let text = format!(
-            "Welcome, {}! Reply here if you have a question, or type `rules` to see them.",
+            "Welcome, {}! Reply here if you have a question.",
             member.display_name
         );
-        match ctx.dm(&member.member_id, text) {
+        match member.send(CreateMessage::from(text).row(rules_button())) {
             Ok(_) => self.greeted += 1,
             // The member turned DMs from bots off: respect it.
-            Err(e) => log_info!("no welcome DM for {}: {}", member.member_id, e.code),
+            Err(e) => ctx.log().info(format!(
+                "no welcome DM for {}: {}",
+                member.member_id, e.code
+            )),
         }
+        Ok(())
     }
 
-    fn on_message_create(&mut self, ctx: EventContext, message: Message, is_dm: bool) {
-        if !is_dm || ctx.is_me(&message.author_id) {
-            return;
+    /// In a channel: answer whoever mentions the bot (by name or by one of its roles; not
+    /// `@everyone`), and mention them back so they are notified. Other bots get no answer, so
+    /// two bots never talk to each other forever.
+    fn message_create(&mut self, ctx: &Context, message: Message) -> Result {
+        if message.author().is_bot() || message.mentions.everyone {
+            return Ok(());
+        }
+        if ctx.mentions_me(&message) {
+            let author = &message.author_id;
+            let text = format!(
+                "Hi {}! Use /dm-me to talk in private.",
+                mention::member(author)
+            );
+            message.reply(CreateMessage::from(text).mention_member(author.clone()))?;
+        }
+        Ok(())
+    }
+
+    /// In the DM: answer what the member wrote.
+    fn direct_message(&mut self, ctx: &Context, message: Message) -> Result {
+        if ctx.is_me(&message.author_id) {
+            return Ok(());
         }
         let answer = if message.content.trim().eq_ignore_ascii_case("rules") {
-            "1. Be kind. 2. No spam. 3. Have fun."
+            RULES
         } else {
             "Thanks! A moderator will read this soon."
         };
-        let _ = ctx.reply_to(&message, answer);
+        message.reply(answer)?;
+        Ok(())
     }
 
-    fn on_command(&mut self, ctx: Context, command: CommandData) {
-        if command.name != "dm-me" {
-            return;
+    fn interaction_create(&mut self, _: &Context, interaction: Interaction) -> Result {
+        match interaction {
+            Interaction::Command(cmd) if cmd.name() == "dm-me" => {
+                let hello =
+                    CreateMessage::from("Hi! What can I help you with?").row(rules_button());
+                let answer = match cmd.member().send(hello) {
+                    Ok(_) => "Check your direct messages.",
+                    Err(_) => "I can't message you: you have direct messages from bots turned off.",
+                };
+                cmd.reply(CreateReply::new().content(answer).ephemeral(true))?;
+            }
+            Interaction::Button(click) if click.custom_id() == "rules" => click.update(RULES)?,
+            _ => {}
         }
-        let member_id = ctx.member.member_id.clone();
-        let answer = match ctx.dm(&member_id, "Hi! What can I help you with?") {
-            Ok(_) => "Check your direct messages.",
-            Err(_) => "I can't message you: you have direct messages from bots turned off.",
-        };
-        let _ = ctx.reply_ephemeral(answer);
+        Ok(())
     }
 }
 
@@ -143,7 +197,8 @@ name = "Welcome"
 description = "Greets new members by direct message and answers their replies."
 permissions = ["VIEW_CHANNEL", "SEND_MESSAGES"]
 # `members` for member joins (needs the `members` capability), `dms` for the DM's own
-# events, `messages` for the replies (DMs to a bot always arrive whole).
+# events, `messages` for the replies (DMs to a bot always arrive whole) and for mentions of the
+# bot in channels (a message that mentions the bot arrives whole without message_content).
 events = ["members", "dms", "messages"]
 
 [capabilities]
@@ -161,7 +216,8 @@ name = "Welcome"
 description = "Greets new members by direct message and answers their replies."
 permissions = ["VIEW_CHANNEL", "SEND_MESSAGES"]
 # `members` for member.joined (needs the `members` capability), `dms` for the DM's own
-# events, `messages` for the replies (DMs to a bot always arrive whole).
+# events, `messages` for the replies (DMs to a bot always arrive whole) and for mentions of the
+# bot in channels (a message that mentions the bot arrives whole without message_content).
 events = ["members", "dms", "messages"]
 
 [capabilities]
@@ -174,11 +230,17 @@ dms = true
 
 ## How it works
 
-- `events` asks for `members`, `dms` and `messages`; DMs to a bot always arrive whole, so it needs no `message_content`.
-- The member-join handler opens the DM and sends the welcome in one call (`ctx.dm(..)`). A member who turned DMs from bots off makes the call fail with `dms_closed`; the bot just logs it.
-- Message events in a DM are marked (`isDM` / `is_dm`), so the bot only answers there, never in public channels, and never itself.
+- `events` asks for `members`, `dms` and `messages`; DMs to a bot always arrive whole, so it needs no `message_content`. A message that mentions the bot also arrives whole.
+- On a member join (`guildMemberAdd`, `member_add`), the bot sends the welcome with `member.send(..)`, which opens the DM and sends in one call. A member who turned DMs from bots off makes the call fail (`FORBIDDEN`, detail `dms_closed`); the bot just logs it. The Rust version adds a "Show the rules" button to the welcome.
+- In a DM, the bot answers what the member wrote. TypeScript checks `message.inGuild()`; Rust gets DMs in their own handler, `direct_message`.
+- In a channel, it answers a mention of itself (`message.mentionsMe()`, `ctx.mentions_me(..)`) and mentions the author back. The mention notifies only because the reply names the author (`allowedMentions`, `mention_member`).
+- It never answers itself or another bot. The SDK's member cache answers `message.author.bot` and `message.author().is_bot()`, with no host call on zaun-host after 0.11.0. That cache needs zaun-bot 0.9 (pin 0.9.1).
+- `/dm-me` opens the conversation on demand, and answers privately if the member's DMs are closed.
+- The TypeScript version also has `/greeted`: how many members this instance welcomed. The count lives in memory, so it starts again at zero after a restart.
 
 ## Run it
+
+You need [`zbot`](/guide/bots/quickstart/), and Node.js 22 or newer for TypeScript or Rust 1.95 or newer with the `wasm32-wasip2` target for Rust. The examples use zaun-bot 0.9.1.
 
 <Tabs syncKey="lang">
 <TabItem label="TypeScript">

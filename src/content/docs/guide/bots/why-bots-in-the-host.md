@@ -21,8 +21,9 @@ installs, and it runs **inside the host**.
 - **Transparency.** Every member sees a BOT badge and can open the bot's **card**: its permissions,
   whether it can read messages, which internet hosts it may reach, its storage. Every change is
   announced to everyone.
-- **Only the owner decides.** Only whoever controls the host installs, updates, grants or removes
-  bots, and the operator's configuration is a ceiling even the owner can't exceed.
+- **Only the owner decides.** Only the host's operator, the community owner, and members the
+  owner gives Manage Bots install, update, grant or remove bots, and the operator's
+  configuration is a ceiling even the owner can't exceed.
 
 ## A familiar interaction model
 
