@@ -1,0 +1,23 @@
+---
+// Starlight's search box, with "Ask the docs" next to it.
+import Default from '@astrojs/starlight/components/Search.astro';
+import Ask from './Ask.astro';
+---
+
+<div class="zaun-search-row">
+	<Default {...Astro.props} />
+	<Ask />
+</div>
+
+<style>
+	.zaun-search-row {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		width: 100%;
+	}
+	.zaun-search-row > :global(site-search) {
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+</style>

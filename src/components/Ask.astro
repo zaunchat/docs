@@ -1,0 +1,594 @@
+---
+// "Ask the docs": a question box in a modal dialog, answered by the Ask Worker (ask/) from these
+// docs, streamed, with links to the pages it used. Needs JavaScript: without it the button stays
+// hidden and the rest of the site works as before. PUBLIC_ASK_API="" at build time turns it off.
+const api = (import.meta.env.PUBLIC_ASK_API ?? 'https://zaun-docs-ask.citizen6775.workers.dev').replace(/\/$/, '');
+const examples = [
+	'How do I install a bot on my host?',
+	'How do I write a slash command in TypeScript?',
+	'Can the host read channel messages?',
+];
+---
+
+{
+	api && (
+		<zaun-ask data-api={api}>
+			<button type="button" class="zaun-ask-open" data-ask-open hidden aria-keyshortcuts="Control+I" aria-haspopup="dialog">
+				<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+					<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+					<path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.2" />
+					<path d="M12 16h.01" />
+				</svg>
+				<span class="zaun-ask-label">Ask</span>
+				<kbd class="zaun-ask-kbd" data-ask-kbd aria-hidden="true">Ctrl I</kbd>
+			</button>
+
+			<dialog class="zaun-ask" closedby="any" aria-labelledby="zaun-ask-title">
+				<div class="zaun-ask-frame">
+					<header class="zaun-ask-head">
+						<h2 id="zaun-ask-title">Ask the docs</h2>
+						<button type="button" class="zaun-ask-close" data-ask-close aria-label="Close">
+							<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+						</button>
+					</header>
+
+					<form class="zaun-ask-form" data-ask-form>
+						<label for="zaun-ask-q" class="sr-only">Your question</label>
+						<textarea
+							id="zaun-ask-q"
+							name="question"
+							rows="2"
+							maxlength="300"
+							required
+							autocomplete="off"
+							placeholder="How do I install a bot on my host?"
+							aria-describedby="zaun-ask-note"></textarea>
+						<div class="zaun-ask-row">
+							<span class="zaun-ask-count" data-ask-count aria-hidden="true">0 / 300</span>
+							<button type="submit" class="zaun-ask-submit" data-ask-submit>Ask</button>
+						</div>
+					</form>
+
+					<p id="zaun-ask-note" class="zaun-ask-note">
+						Answers are written by an AI model from these docs and can be wrong: check the linked pages.
+						Questions are not stored.
+					</p>
+
+					<div class="zaun-ask-examples" data-ask-examples>
+						<p>Try:</p>
+						<ul>
+							{examples.map((q) => (
+								<li>
+									<button type="button" data-ask-example>{q}</button>
+								</li>
+							))}
+						</ul>
+					</div>
+
+					<p class="zaun-ask-status" role="status" data-ask-status></p>
+					<div class="zaun-ask-answer sl-markdown-content" data-ask-answer aria-live="off" hidden></div>
+
+					<section class="zaun-ask-sources" data-ask-sources-box hidden aria-labelledby="zaun-ask-sources-title">
+						<h3 id="zaun-ask-sources-title">Sources</h3>
+						<ol data-ask-sources></ol>
+					</section>
+
+					<div class="zaun-ask-actions" data-ask-actions hidden>
+						<button type="button" data-ask-copy>Copy answer</button>
+						<button type="button" data-ask-again>Ask another</button>
+					</div>
+				</div>
+			</dialog>
+		</zaun-ask>
+	)
+}
+
+<script>
+	import { renderAnswer, type AskSource } from '../lib/ask-render';
+
+	const MESSAGES: Record<string, string> = {
+		limit: 'That’s a lot of questions in a minute. Wait a moment, then ask again.',
+		limit_day: 'You’ve asked today’s share of questions. It resets at midnight UTC; search still works.',
+		busy: 'Ask the docs has answered all it can for today and will be back after midnight UTC. Search still works.',
+		too_long: 'Questions can be up to 300 characters.',
+		too_short: 'Ask a little more: a few words at least.',
+		empty: 'Type a question first.',
+		failed: 'Couldn’t get an answer just now. Try again in a moment, or use search.',
+		offline: 'Ask the docs can’t be reached right now. Search still works.',
+	};
+
+	class ZaunAsk extends HTMLElement {
+		#api = this.dataset.api ?? '';
+		#dialog = this.querySelector('dialog')!;
+		#form = this.querySelector<HTMLFormElement>('[data-ask-form]')!;
+		#input = this.querySelector<HTMLTextAreaElement>('textarea')!;
+		#count = this.querySelector<HTMLElement>('[data-ask-count]')!;
+		#submit = this.querySelector<HTMLButtonElement>('[data-ask-submit]')!;
+		#status = this.querySelector<HTMLElement>('[data-ask-status]')!;
+		#answer = this.querySelector<HTMLElement>('[data-ask-answer]')!;
+		#sourcesBox = this.querySelector<HTMLElement>('[data-ask-sources-box]')!;
+		#sources = this.querySelector<HTMLOListElement>('[data-ask-sources]')!;
+		#actions = this.querySelector<HTMLElement>('[data-ask-actions]')!;
+		#examples = this.querySelector<HTMLElement>('[data-ask-examples]')!;
+		#text = '';
+		#controller: AbortController | null = null;
+
+		connectedCallback() {
+			const open = this.querySelector<HTMLButtonElement>('[data-ask-open]')!;
+			open.hidden = false;
+			const kbd = this.querySelector<HTMLElement>('[data-ask-kbd]')!;
+			if (/(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+				kbd.textContent = '⌘ I';
+				open.setAttribute('aria-keyshortcuts', 'Meta+I');
+			}
+			open.addEventListener('click', () => this.open());
+			this.querySelector('[data-ask-close]')!.addEventListener('click', () => this.#dialog.close());
+			this.#lightDismissFallback();
+
+			window.addEventListener('keydown', (e) => {
+				if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'i') {
+					e.preventDefault();
+					if (this.#dialog.open) this.#dialog.close();
+					else this.open();
+				}
+			});
+
+			this.#input.addEventListener('input', () => this.#updateCount());
+			this.#input.addEventListener('keydown', (e) => {
+				// Enter asks; Shift+Enter is a new line. Never while an IME is composing.
+				if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+					e.preventDefault();
+					this.#form.requestSubmit();
+				}
+			});
+			this.#form.addEventListener('submit', (e) => {
+				e.preventDefault();
+				void this.ask(this.#input.value);
+			});
+			for (const b of this.querySelectorAll<HTMLButtonElement>('[data-ask-example]')) {
+				b.addEventListener('click', () => {
+					this.#input.value = b.textContent ?? '';
+					this.#updateCount();
+					void this.ask(this.#input.value);
+				});
+			}
+			this.querySelector('[data-ask-copy]')!.addEventListener('click', (e) => void this.#copy(e.currentTarget as HTMLButtonElement));
+			this.querySelector('[data-ask-again]')!.addEventListener('click', () => {
+				this.#reset();
+				this.#input.value = '';
+				this.#updateCount();
+				this.#input.focus();
+			});
+			this.#dialog.addEventListener('close', () => this.#controller?.abort());
+		}
+
+		open() {
+			if (!this.#dialog.open) this.#dialog.showModal();
+			this.#input.focus();
+			if (!this.#text) void this.#checkHealth();
+		}
+
+		/** Safari has no `closedby` yet: close on a click on the backdrop. */
+		#lightDismissFallback() {
+			if ('closedBy' in HTMLDialogElement.prototype) return;
+			this.#dialog.addEventListener('click', (e) => {
+				if (e.target !== this.#dialog) return;
+				const r = this.#dialog.getBoundingClientRect();
+				const inside = r.top <= e.clientY && e.clientY <= r.bottom && r.left <= e.clientX && e.clientX <= r.right;
+				if (!inside) this.#dialog.close();
+			});
+		}
+
+		async #checkHealth() {
+			try {
+				const r = await fetch(`${this.#api}/health`, { credentials: 'omit' });
+				const body = (await r.json()) as { busy?: boolean };
+				if (body.busy) this.#say(MESSAGES.busy);
+			} catch {
+				/* Asking will say what's wrong. */
+			}
+		}
+
+		#updateCount() {
+			this.#count.textContent = `${[...this.#input.value].length} / 300`;
+		}
+
+		#say(text: string, done = false) {
+			this.#status.textContent = text;
+			this.#status.classList.toggle('is-done', done);
+		}
+
+		#reset() {
+			this.#controller?.abort();
+			this.#text = '';
+			this.#answer.hidden = true;
+			this.#answer.replaceChildren();
+			this.#sources.replaceChildren();
+			this.#sourcesBox.hidden = true;
+			this.#actions.hidden = true;
+			this.#examples.hidden = false;
+			this.#say('');
+		}
+
+		async ask(raw: string) {
+			const question = raw.trim();
+			if (!question) return this.#say(MESSAGES.empty);
+			this.#reset();
+			this.#examples.hidden = true;
+			this.#submit.disabled = true;
+			this.#answer.setAttribute('aria-busy', 'true');
+			this.#say('Looking through the docs…');
+			const controller = new AbortController();
+			this.#controller = controller;
+			let sources: AskSource[] = [];
+			try {
+				const r = await fetch(`${this.#api}/ask`, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ question }),
+					credentials: 'omit',
+					signal: controller.signal,
+				});
+				if (!r.ok || !r.body) {
+					const body = (await r.json().catch(() => ({}))) as { error?: string };
+					this.#say(MESSAGES[body.error ?? ''] ?? MESSAGES.failed);
+					return;
+				}
+				const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+				let buf = '';
+				let finished = false;
+				for (;;) {
+					const { done, value } = await reader.read();
+					if (value) buf += value;
+					let nl: number;
+					while ((nl = buf.indexOf('\n')) >= 0) {
+						const line = buf.slice(0, nl);
+						buf = buf.slice(nl + 1);
+						if (!line.trim()) continue;
+						const ev = JSON.parse(line) as { t: string; text?: string; sources?: AskSource[]; error?: string };
+						if (ev.t === 'sources') {
+							sources = ev.sources ?? [];
+							this.#say('Writing an answer…');
+						} else if (ev.t === 'delta') {
+							this.#text += ev.text ?? '';
+							this.#answer.hidden = false;
+							this.#answer.replaceChildren(renderAnswer(this.#text, sources));
+						} else if (ev.t === 'done') {
+							finished = true;
+						} else if (ev.t === 'error') {
+							throw new Error(ev.error);
+						}
+					}
+					if (done) break;
+				}
+				if (!finished) throw new Error('cut short');
+				this.#showSources(sources);
+				this.#actions.hidden = false;
+				this.#say('Answer ready.', true);
+			} catch (e) {
+				if (controller.signal.aborted) return;
+				this.#say(e instanceof TypeError ? MESSAGES.offline : MESSAGES.failed);
+				if (this.#text) this.#actions.hidden = false;
+			} finally {
+				this.#answer.removeAttribute('aria-busy');
+				this.#submit.disabled = false;
+			}
+		}
+
+		/** The pages the answer cited, in citation order; the others it was given, after. */
+		#showSources(sources: AskSource[]) {
+			const cited = new Set([...this.#text.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
+			const seen = new Set<string>();
+			const ordered = [...sources.filter((s) => cited.has(s.n)), ...sources.filter((s) => !cited.has(s.n))];
+			for (const s of ordered) {
+				if (seen.has(s.url)) continue;
+				seen.add(s.url);
+				const li = document.createElement('li');
+				const a = document.createElement('a');
+				a.href = s.url;
+				a.textContent = s.heading ? `${s.title} › ${s.heading}` : s.title;
+				li.append(a);
+				if (!cited.has(s.n)) li.classList.add('zaun-ask-uncited');
+				this.#sources.append(li);
+			}
+			this.#sourcesBox.hidden = this.#sources.children.length === 0;
+		}
+
+		async #copy(button: HTMLButtonElement) {
+			const links = [...this.#sources.querySelectorAll('a')].map((a) => `- ${a.textContent}: ${a.href}`).join('\n');
+			try {
+				await navigator.clipboard.writeText(`${this.#text.trim()}\n\nSources:\n${links}\n`);
+				button.textContent = 'Copied';
+				setTimeout(() => (button.textContent = 'Copy answer'), 1500);
+			} catch {
+				this.#say('Couldn’t copy: select the answer and copy it instead.');
+			}
+		}
+	}
+
+	customElements.define('zaun-ask', ZaunAsk);
+</script>
+
+<style>
+	zaun-ask {
+		display: contents;
+	}
+	.zaun-ask-open {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		height: 2.5rem;
+		padding-inline: 0.75rem;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 0.5rem;
+		background: var(--sl-color-black);
+		color: var(--sl-color-gray-2);
+		font: inherit;
+		font-size: var(--sl-text-sm);
+		cursor: pointer;
+		flex: none;
+	}
+	.zaun-ask-open[hidden] {
+		display: none;
+	}
+	.zaun-ask-open:hover {
+		border-color: var(--sl-color-gray-2);
+		color: var(--sl-color-white);
+	}
+	/* As Starlight's search button shows its shortcut. */
+	.zaun-ask-kbd {
+		display: none;
+		font-family: inherit;
+		font-size: var(--sl-text-2xs);
+		color: var(--sl-color-gray-2);
+		background: var(--sl-color-gray-6);
+		border-radius: 0.25rem;
+		padding-inline: 0.375rem;
+		line-height: 1.6;
+	}
+	@media (min-width: 50rem) {
+		.zaun-ask-kbd {
+			display: inline;
+		}
+	}
+	/* Phones: an icon, as the search button is. */
+	@media (max-width: 49.99rem) {
+		.zaun-ask-open {
+			border: 0;
+			background: none;
+			padding-inline: 0.5rem;
+			color: var(--sl-color-gray-1);
+		}
+		.zaun-ask-open svg {
+			width: 1.25rem;
+			height: 1.25rem;
+		}
+		.zaun-ask-label {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+	}
+
+	.zaun-ask {
+		width: min(42rem, calc(100vw - 2rem));
+		max-height: min(42rem, calc(100dvh - 4rem));
+		margin: 4rem auto auto;
+		padding: 0;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 0.75rem;
+		background: var(--sl-color-black);
+		color: var(--sl-color-gray-1);
+		box-shadow: var(--sl-shadow-lg);
+		overscroll-behavior: contain;
+	}
+	.zaun-ask::backdrop {
+		background: color-mix(in srgb, var(--sl-color-black) 55%, transparent);
+		backdrop-filter: blur(2px);
+		overflow: hidden;
+		overscroll-behavior: contain;
+	}
+	@media (max-width: 49.99rem) {
+		.zaun-ask {
+			width: 100vw;
+			max-width: 100vw;
+			height: 100dvh;
+			max-height: 100dvh;
+			margin: 0;
+			border: 0;
+			border-radius: 0;
+		}
+	}
+	.zaun-ask-frame {
+		display: flex;
+		flex-direction: column;
+		gap: 0.9rem;
+		padding: 1rem 1.25rem 1.25rem;
+	}
+	.zaun-ask-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+	.zaun-ask-head h2 {
+		margin: 0;
+		font-size: var(--sl-text-lg);
+		color: var(--sl-color-white);
+	}
+	.zaun-ask-close {
+		display: grid;
+		place-items: center;
+		width: 2.25rem;
+		height: 2.25rem;
+		border: 0;
+		border-radius: 0.5rem;
+		background: none;
+		color: var(--sl-color-gray-2);
+		cursor: pointer;
+	}
+	.zaun-ask-close:hover {
+		background: var(--sl-color-gray-6);
+		color: var(--sl-color-white);
+	}
+	.zaun-ask-form textarea {
+		box-sizing: border-box;
+		width: 100%;
+		min-height: 3.5rem;
+		resize: vertical;
+		padding: 0.6rem 0.75rem;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 0.5rem;
+		background: var(--sl-color-gray-7, var(--sl-color-gray-6));
+		color: var(--sl-color-white);
+		font: inherit;
+		field-sizing: content;
+		max-height: 10rem;
+	}
+	.zaun-ask-form textarea:focus-visible {
+		outline: 2px solid var(--sl-color-accent);
+		outline-offset: 1px;
+	}
+	.zaun-ask-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 0.5rem;
+	}
+	.zaun-ask-count {
+		font-size: var(--sl-text-xs);
+		color: var(--sl-color-gray-3);
+	}
+	.zaun-ask-submit {
+		padding: 0.4rem 1.1rem;
+		border: 0;
+		border-radius: 0.5rem;
+		background: var(--sl-color-accent);
+		color: var(--sl-color-black);
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	:root[data-theme='light'] .zaun-ask-submit {
+		color: #fff;
+	}
+	.zaun-ask-submit:disabled {
+		opacity: 0.6;
+		cursor: progress;
+	}
+	.zaun-ask-note {
+		margin: 0;
+		font-size: var(--sl-text-xs);
+		color: var(--sl-color-gray-3);
+	}
+	.zaun-ask-examples p {
+		margin: 0 0 0.35rem;
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-3);
+	}
+	.zaun-ask-examples ul {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.zaun-ask-examples button {
+		padding: 0.3rem 0.7rem;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 999px;
+		background: none;
+		color: var(--sl-color-gray-2);
+		font: inherit;
+		font-size: var(--sl-text-sm);
+		text-align: start;
+		cursor: pointer;
+	}
+	.zaun-ask-examples button:hover {
+		border-color: var(--sl-color-accent);
+		color: var(--sl-color-white);
+	}
+	.zaun-ask-examples[hidden],
+	.zaun-ask-answer[hidden],
+	.zaun-ask-sources[hidden],
+	.zaun-ask-actions[hidden] {
+		display: none;
+	}
+	.zaun-ask-status {
+		margin: 0;
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-2);
+	}
+	.zaun-ask-status:empty {
+		display: none;
+	}
+	.zaun-ask-answer {
+		font-size: var(--sl-text-base);
+		line-height: 1.65;
+	}
+	.zaun-ask-answer :global(pre) {
+		overflow-x: auto;
+		padding: 0.6rem 0.75rem;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 0.4rem;
+		background: var(--sl-color-gray-6);
+		font-size: var(--sl-text-sm);
+	}
+	.zaun-ask-answer :global(.zaun-ask-cite) {
+		font-size: 0.8em;
+		vertical-align: super;
+		line-height: 0;
+		text-decoration: none;
+		padding-inline: 0.1em;
+	}
+	.zaun-ask-sources h3 {
+		margin: 0 0 0.35rem;
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-3);
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+	}
+	.zaun-ask-sources ol {
+		margin: 0;
+		padding-inline-start: 1.25rem;
+		font-size: var(--sl-text-sm);
+	}
+	.zaun-ask-sources :global(li + li) {
+		margin-top: 0.2rem;
+	}
+	.zaun-ask-sources :global(a) {
+		color: var(--sl-color-text-accent);
+	}
+	.zaun-ask-sources :global(.zaun-ask-uncited a) {
+		color: var(--sl-color-gray-2);
+	}
+	/* Once the answer is there, "Answer ready." is for screen readers only. */
+	.zaun-ask-status.is-done {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+	.zaun-ask-actions {
+		display: flex;
+		gap: 0.5rem;
+	}
+	.zaun-ask-actions button {
+		padding: 0.35rem 0.8rem;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 0.5rem;
+		background: none;
+		color: var(--sl-color-gray-1);
+		font: inherit;
+		font-size: var(--sl-text-sm);
+		cursor: pointer;
+	}
+	.zaun-ask-actions button:hover {
+		border-color: var(--sl-color-gray-2);
+	}
+</style>
