@@ -1,7 +1,7 @@
 ---
 // "Ask the docs": a question box in a modal dialog, answered by the Ask Worker (ask/) from these
-// docs, streamed, with links to the pages it used. Needs JavaScript: without it the button stays
-// hidden and the rest of the site works as before. PUBLIC_ASK_API="" at build time turns it off.
+// docs, streamed, with links to the pages it used. Needs JavaScript: without it the button is
+// hidden (a noscript style) and the rest of the site works as before. PUBLIC_ASK_API="" at build time turns it off.
 const api = (import.meta.env.PUBLIC_ASK_API ?? 'https://zaun-docs-ask.citizen6775.workers.dev').replace(/\/$/, '');
 const examples = [
 	'How do I install a bot on my host?',
@@ -13,7 +13,7 @@ const examples = [
 {
 	api && (
 		<zaun-ask data-api={api}>
-			<button type="button" class="zaun-ask-open" data-ask-open hidden aria-keyshortcuts="Control+I" aria-haspopup="dialog">
+			<button type="button" class="zaun-ask-open" data-ask-open aria-keyshortcuts="Control+I" aria-haspopup="dialog">
 				<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 					<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
 					<path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.2" />
@@ -22,6 +22,10 @@ const examples = [
 				<span class="zaun-ask-label">Ask</span>
 				<kbd class="zaun-ask-kbd" data-ask-kbd aria-hidden="true">Ctrl I</kbd>
 			</button>
+
+			{/* Without JavaScript there's nothing to ask with. Hidden by a noscript style rather than
+			    shown by script, so the header doesn't shift when the script runs. */}
+			<noscript><style is:inline>.zaun-ask-open { display: none !important; }</style></noscript>
 
 			<dialog class="zaun-ask" closedby="any" aria-labelledby="zaun-ask-title">
 				<div class="zaun-ask-frame">
@@ -115,7 +119,6 @@ const examples = [
 
 		connectedCallback() {
 			const open = this.querySelector<HTMLButtonElement>('[data-ask-open]')!;
-			open.hidden = false;
 			const kbd = this.querySelector<HTMLElement>('[data-ask-kbd]')!;
 			if (/(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
 				kbd.textContent = '⌘ I';

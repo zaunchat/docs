@@ -1,66 +1,297 @@
-/* Zaun's look on top of Starlight: a chem-green accent on deep green-black, readable in both
-   themes. Starlight's own tokens only, so every component follows. */
+/* Zaun's docs on top of Starlight: a calm reading theme. Neutral (untinted) backgrounds, soft
+   charcoal in dark and warm off-white in light, text that isn't pure white or black, and one
+   restrained indigo accent for links and the current page. Starlight's own tokens only, so every
+   component follows; light and dark follow the system unless the reader picks one. */
 
 :root {
-	--sl-color-accent-low: #0c3327;
-	--sl-color-accent: #1fbf84;
-	--sl-color-accent-high: #a6f5d3;
-	--sl-color-white: #f2fbf7;
-	--sl-color-gray-1: #e1ece7;
-	--sl-color-gray-2: #b9c9c2;
-	--sl-color-gray-3: #85968f;
-	--sl-color-gray-4: #4f5f59;
-	--sl-color-gray-5: #2e3c37;
-	--sl-color-gray-6: #18231f;
-	--sl-color-black: #0c1412;
-	/* System fonts only: nothing is loaded from another site. */
+	/* Dark */
+	--sl-color-white: #ececee; /* headings */
+	--sl-color-gray-1: #dddee2;
+	--sl-color-gray-2: #c9cbd1; /* body text: 11.6:1 on the background */
+	--sl-color-gray-3: #9b9ea7; /* muted text (TOC, captions): 6.6:1 */
+	--sl-color-gray-4: #6a6d76;
+	--sl-color-gray-5: #2f3136; /* borders */
+	--sl-color-gray-6: #222327; /* raised surfaces */
+	--sl-color-black: #18191c; /* the page */
+
+	--sl-color-accent-low: #222a44;
+	--sl-color-accent: #7f98f2;
+	--sl-color-accent-high: #aebdf7; /* links: 9.6:1 */
+
+	--sl-color-bg-nav: #18191c;
+	--sl-color-bg-sidebar: #18191c;
+	--sl-color-bg-inline-code: #26272c;
+	--sl-color-hairline: #26272b;
+	--sl-color-hairline-light: #2c2e33;
+	--sl-color-hairline-shade: #26272b;
+	--sl-color-backdrop-overlay: rgb(10 10 12 / 0.6);
+
+	--zaun-code-bg: #1f2024;
+	--zaun-scrollbar-thumb: #4a4d55; /* 3.3:1 on the page */
+	--zaun-scrollbar-thumb-hover: #6a6d76;
+
+	/* Type: the system UI font (nothing loaded from anywhere, nothing reflows), a calmer scale. */
 	--sl-font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Ubuntu, Cantarell, 'Helvetica Neue', sans-serif;
-	--sl-content-width: 48rem;
+	--sl-font-mono: ui-monospace, 'JetBrains Mono', 'SF Mono', 'Cascadia Code', Menlo, Consolas, 'Liberation Mono', monospace;
+	--sl-text-body: 1rem;
+	--sl-line-height: 1.7;
+	--sl-line-height-headings: 1.25;
+	--sl-text-code: 0.875rem;
+	--sl-text-h1: 1.875rem;
+	--sl-text-h2: 1.375rem;
+	--sl-text-h3: 1.1875rem;
+	--sl-text-h4: 1.0625rem;
+	--sl-text-h5: 1rem;
+
+	/* Layout: prose at about 70 characters; on wide screens sidebar, page and contents sit
+	   together in the middle instead of spreading to the edges. */
+	--sl-content-width: 46rem;
+	--zaun-frame: 96rem;
+	--zaun-edge: 0px;
+
+	color-scheme: dark;
+	scrollbar-color: var(--zaun-scrollbar-thumb) transparent;
+	scrollbar-width: thin;
+	/* Opening search, the menu or Ask never changes the page's width. */
+	scrollbar-gutter: stable;
 }
 
 :root[data-theme='light'] {
-	--sl-color-accent-low: #d4f6e7;
-	--sl-color-accent: #0d8a5e;
-	--sl-color-accent-high: #064a33;
-	--sl-color-white: #0c1412;
-	--sl-color-gray-1: #18231f;
-	--sl-color-gray-2: #2e3c37;
-	--sl-color-gray-3: #4f5f59;
-	--sl-color-gray-4: #85968f;
-	--sl-color-gray-5: #c5d3cd;
-	--sl-color-gray-6: #ecf4f0;
-	--sl-color-gray-7: #f6faf8;
-	--sl-color-black: #ffffff;
+	--sl-color-white: #1f2328;
+	--sl-color-gray-1: #2b3036;
+	--sl-color-gray-2: #3a3f46; /* body text: 10.4:1 */
+	--sl-color-gray-3: #5d626b; /* muted text: 6.0:1 */
+	--sl-color-gray-4: #8a8e96;
+	--sl-color-gray-5: #dcdad6;
+	--sl-color-gray-6: #efedea;
+	--sl-color-gray-7: #f5f4f2;
+	--sl-color-black: #fbfaf9;
+
+	--sl-color-accent-low: #e5e9fb;
+	--sl-color-accent: #3d5bd9;
+	--sl-color-accent-high: #2c45b0; /* links: 7.4:1 */
+	--sl-color-text-accent: var(--sl-color-accent-high);
+
+	--sl-color-bg-nav: #fbfaf9;
+	--sl-color-bg-sidebar: #fbfaf9;
+	--sl-color-bg-inline-code: #f0eeeb;
+	--sl-color-hairline: #e8e6e2;
+	--sl-color-hairline-light: #e4e2de;
+	--sl-color-hairline-shade: #e8e6e2;
+	--sl-color-backdrop-overlay: rgb(31 35 40 / 0.35);
+
+	--zaun-code-bg: #f4f3f1;
+	--zaun-scrollbar-thumb: #a4a7ad; /* 3:1 on the page */
+	--zaun-scrollbar-thumb-hover: #7c8088;
+
+	color-scheme: light;
 }
 
-/* The home page hero: a soft glow behind the title. */
+@media (min-width: 50em) {
+	:root {
+		--sl-text-h1: 2.25rem;
+		--sl-text-h2: 1.5rem;
+		--sl-text-h3: 1.25rem;
+		--sl-text-h4: 1.125rem;
+	}
+}
+
+@media (prefers-contrast: more) {
+	:root {
+		--zaun-scrollbar-thumb: #b9bcc4;
+	}
+	:root[data-theme='light'] {
+		--zaun-scrollbar-thumb: #3a3f46;
+	}
+}
+
+/* ---- Wide screens: one centred frame ---------------------------------------------------- */
+
+@media (min-width: 50em) {
+	:root {
+		/* Space left over on each side of the frame (100vw counts the scrollbar's gutter; the
+		   difference is a few pixels). */
+		--zaun-edge: max(0px, (100vw - var(--zaun-frame)) / 2);
+	}
+	.page > .header {
+		padding-inline: calc(var(--zaun-edge) + var(--sl-nav-pad-x));
+	}
+	.sidebar-pane {
+		inset-inline-start: var(--zaun-edge) !important;
+	}
+	.main-frame {
+		padding-inline-start: calc(var(--zaun-edge) + var(--sl-content-inline-start, 0rem)) !important;
+		padding-inline-end: var(--zaun-edge);
+	}
+}
+@media (min-width: 72rem) {
+	/* The table of contents is position: fixed and as wide as the viewport; keep its column
+	   inside the frame. */
+	.right-sidebar {
+		--zaun-main: calc(100vw - var(--zaun-edge) * 2 - var(--sl-sidebar-width));
+		max-width: max(
+			var(--sl-sidebar-width),
+			calc(var(--sl-sidebar-width) + (var(--zaun-main) - var(--sl-content-width) - var(--sl-sidebar-width)) / 2)
+		);
+	}
+}
+
+/* ---- Scrollbars: thin, a quiet thumb on a clear track ------------------------------------ */
+
+.sidebar-pane,
+.right-sidebar,
+.expressive-code pre,
+dialog,
+.zaun-ask {
+	scrollbar-width: thin;
+	scrollbar-color: var(--zaun-scrollbar-thumb) transparent;
+}
+/* The sidebar's scrollbar shows on hover or focus; its gutter is kept so nothing moves. */
+@media (hover: hover) {
+	.sidebar-pane {
+		scrollbar-gutter: stable;
+		scrollbar-color: transparent transparent;
+	}
+	.sidebar-pane:is(:hover, :focus-within) {
+		scrollbar-color: var(--zaun-scrollbar-thumb) transparent;
+	}
+}
+:is(.sidebar-pane, .right-sidebar, .expressive-code pre, dialog):hover {
+	--zaun-scrollbar-thumb: var(--zaun-scrollbar-thumb-hover);
+}
+/* Browsers without scrollbar-color (older Safari) */
+@supports not (scrollbar-color: auto) {
+	:root,
+	.sidebar-pane,
+	.right-sidebar,
+	.expressive-code pre,
+	dialog {
+		scrollbar-width: auto;
+	}
+	::-webkit-scrollbar {
+		width: 10px;
+		height: 10px;
+	}
+	::-webkit-scrollbar-track {
+		background: transparent;
+	}
+	::-webkit-scrollbar-thumb {
+		background: var(--zaun-scrollbar-thumb);
+		border: 2px solid transparent;
+		border-radius: 999px;
+		background-clip: padding-box;
+	}
+	::-webkit-scrollbar-thumb:hover {
+		background-color: var(--zaun-scrollbar-thumb-hover);
+	}
+}
+
+/* ---- Header, sidebar, contents --------------------------------------------------------- */
+
+.site-title {
+	color: var(--sl-color-white);
+	font-weight: 650;
+}
+.header {
+	border-bottom-color: var(--sl-color-hairline);
+}
+
+.sidebar-content {
+	padding-inline: 1.25rem 1rem;
+	padding-block-start: 1.25rem;
+}
+/* Group titles: small and quiet; pages: comfortable rows. */
+.sidebar-content .large {
+	font-size: var(--sl-text-sm);
+	font-weight: 650;
+	letter-spacing: 0.01em;
+	color: var(--sl-color-white);
+}
+.sidebar-content a {
+	font-size: var(--sl-text-sm);
+	border-radius: 0.375rem;
+}
+/* The current page: a tinted row with accent text and a bar, not a solid pill. */
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:hover,
+.sidebar-content a[aria-current='page']:focus {
+	color: var(--sl-color-text-accent);
+	background-color: var(--sl-color-accent-low);
+	font-weight: 600;
+	box-shadow: inset 2px 0 0 var(--sl-color-accent);
+}
+
+.right-sidebar-panel h2 {
+	font-size: var(--sl-text-xs);
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: var(--sl-color-gray-3);
+}
+.right-sidebar-panel a {
+	color: var(--sl-color-gray-3);
+}
+.right-sidebar-panel a:hover {
+	color: var(--sl-color-white);
+}
+.right-sidebar-panel a[aria-current='true'] {
+	color: var(--sl-color-text-accent);
+}
+
+/* ---- Prose ----------------------------------------------------------------------------- */
+
+.content-panel {
+	border-top-color: var(--sl-color-hairline);
+}
+.sl-markdown-content :is(h1, h2, h3, h4, h5) {
+	font-weight: 650;
+	letter-spacing: -0.01em;
+}
+.sl-markdown-content :is(h2) {
+	margin-top: 2.25rem;
+}
+.sl-markdown-content a {
+	text-underline-offset: 0.2em;
+	text-decoration-thickness: 1px;
+}
+.sl-markdown-content :not(pre) > code {
+	font-size: 0.875em;
+	padding: 0.1em 0.35em;
+	border-radius: 0.3rem;
+}
+.sl-markdown-content .sl-anchor-link {
+	opacity: 0;
+}
+.sl-markdown-content .sl-heading-wrapper:is(:hover, :focus-within) .sl-anchor-link {
+	opacity: 1;
+}
+
+/* Language tabs: compact. */
+starlight-tabs [role='tablist'] {
+	border-bottom-width: 1px;
+}
+starlight-tabs [role='tab'] {
+	padding: 0.3rem 0.9rem !important;
+	font-size: var(--sl-text-sm);
+	font-weight: 500;
+	border-bottom-width: 2px !important;
+}
+
+/* ---- Home page --------------------------------------------------------------------------- */
+
+/* The hero, without a picture, reads as a short centred intro over a faint glow. */
 [data-has-hero] .hero {
 	position: relative;
+	grid-template-columns: 1fr;
+	padding-block: 2.5rem 1rem;
 }
 [data-has-hero] .hero::before {
 	content: '';
 	position: absolute;
 	inset: -4rem -2rem auto;
 	height: 18rem;
-	background: radial-gradient(closest-side, color-mix(in srgb, var(--sl-color-accent) 22%, transparent), transparent);
+	background: radial-gradient(closest-side, color-mix(in srgb, var(--sl-color-accent) 14%, transparent), transparent);
 	z-index: -1;
 	pointer-events: none;
-}
-
-/* Reference pages: signatures read as code blocks. */
-.sl-markdown-content h3 code,
-.sl-markdown-content h4 code {
-	font-size: 0.95em;
-}
-.sl-markdown-content .zaun-signature {
-	border-inline-start: 3px solid var(--sl-color-accent);
-	padding-inline-start: 0.75rem;
-}
-
-/* The home page: the hero without a picture reads as a short, centred intro. */
-[data-has-hero] .hero {
-	grid-template-columns: 1fr;
-	padding-block: 2.5rem 1rem;
 }
 [data-has-hero] .hero > .stack {
 	max-width: 46rem;
@@ -74,17 +305,31 @@
 	justify-content: center;
 }
 [data-has-hero] .hero h1 {
-	font-size: clamp(2rem, 5vw, 3.25rem);
+	font-size: clamp(2rem, 4.5vw, 3rem);
+	letter-spacing: -0.02em;
 }
 
-/* Goal cards: the whole card is the link; a little room between title and description. */
+/* Goal cards fill their row. */
 .sl-markdown-content .card-grid .sl-link-card {
 	height: 100%;
 }
 
+/* ---- Reference pages ------------------------------------------------------------------- */
+
+.sl-markdown-content h3 code,
+.sl-markdown-content h4 code {
+	font-size: 0.95em;
+}
+.sl-markdown-content .zaun-signature {
+	border-inline-start: 3px solid var(--sl-color-accent);
+	padding-inline-start: 0.75rem;
+}
+
+/* ---- Small things ---------------------------------------------------------------------- */
+
 /* Keyboard keys in prose. */
 .sl-markdown-content kbd {
-	font-family: var(--sl-font-system-mono);
+	font-family: var(--sl-font-mono);
 	font-size: 0.8em;
 	padding: 0.05rem 0.35rem;
 	border: 1px solid var(--sl-color-gray-5);
@@ -93,7 +338,34 @@
 	background: var(--sl-color-gray-6);
 }
 
-/* Long lines in prose (URLs, identifiers) wrap instead of widening the page on phones. */
+/* Long words (URLs, identifiers) wrap instead of widening the page on phones. */
 .sl-markdown-content :is(p, li) {
 	overflow-wrap: anywhere;
+}
+
+/* Previous / next: the page names at reading size. */
+.pagination-links .link-title {
+	font-size: var(--sl-text-lg);
+	font-weight: 600;
+}
+
+/* Titles break into even lines. */
+:is(h1, h2, h3) {
+	text-wrap: balance;
+}
+
+/* Opening search never changes the page's width. Starlight locks scrolling with overflow: hidden
+   on <body>, which removes the page's scrollbar (Chromium drops the root's stable gutter when the
+   root is overflow: hidden, in standards mode) and the page widens by its width. Instead, the
+   modal dialogs (search, Ask) keep scroll gestures to themselves; the page underneath is inert
+   anyway. The phone menu keeps Starlight's lock: phone scrollbars overlay the page. */
+body[data-search-modal-open] {
+	overflow: visible !important;
+}
+dialog:modal {
+	overscroll-behavior: contain;
+}
+dialog::backdrop {
+	overflow: hidden;
+	overscroll-behavior: contain;
 }
