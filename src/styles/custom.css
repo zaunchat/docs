@@ -13,7 +13,8 @@
 	--sl-color-gray-5: #2e3c37;
 	--sl-color-gray-6: #18231f;
 	--sl-color-black: #0c1412;
-	--sl-font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	/* System fonts only: nothing is loaded from another site. */
+	--sl-font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Ubuntu, Cantarell, 'Helvetica Neue', sans-serif;
 	--sl-content-width: 48rem;
 }
 
@@ -54,4 +55,45 @@
 .sl-markdown-content .zaun-signature {
 	border-inline-start: 3px solid var(--sl-color-accent);
 	padding-inline-start: 0.75rem;
+}
+
+/* The home page: the hero without a picture reads as a short, centred intro. */
+[data-has-hero] .hero {
+	grid-template-columns: 1fr;
+	padding-block: 2.5rem 1rem;
+}
+[data-has-hero] .hero > .stack {
+	max-width: 46rem;
+	margin-inline: auto;
+}
+[data-has-hero] .hero :is(.stack, .copy) {
+	align-items: center;
+	text-align: center;
+}
+[data-has-hero] .hero .actions {
+	justify-content: center;
+}
+[data-has-hero] .hero h1 {
+	font-size: clamp(2rem, 5vw, 3.25rem);
+}
+
+/* Goal cards: the whole card is the link; a little room between title and description. */
+.sl-markdown-content .card-grid .sl-link-card {
+	height: 100%;
+}
+
+/* Keyboard keys in prose. */
+.sl-markdown-content kbd {
+	font-family: var(--sl-font-system-mono);
+	font-size: 0.8em;
+	padding: 0.05rem 0.35rem;
+	border: 1px solid var(--sl-color-gray-5);
+	border-bottom-width: 2px;
+	border-radius: 0.25rem;
+	background: var(--sl-color-gray-6);
+}
+
+/* Long lines in prose (URLs, identifiers) wrap instead of widening the page on phones. */
+.sl-markdown-content :is(p, li) {
+	overflow-wrap: anywhere;
 }

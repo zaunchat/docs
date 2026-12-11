@@ -5,44 +5,34 @@ template: splash
 hero:
   title: Communities you own, bots you own
   tagline: "Zaun is a community platform (channels, roles, voice, bots) that runs on a host you control, over private, post-quantum SimpleX connections. No accounts, no central server."
-  image:
-    file: ../../assets/zaun.svg
   actions:
-    - text: Get started
-      link: guide/introduction/
+    - text: What is Zaun?
+      link: guide/what-is-zaun/
       icon: right-arrow
-    - text: Write your first bot
-      link: guide/bots/quickstart/
-      variant: minimal
-    - text: API reference
-      link: reference/
+    - text: Quick start
+      link: guide/quick-start/
       variant: minimal
 ---
 
 import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-## Pick where to start
+## What do you want to do?
 
-<CardGrid stagger>
-	<Card title="Run a host" icon="laptop">
-		A community lives on `zaun-host`, a single program you run on a PC, a VPS or a Raspberry Pi.
-		Install it with Docker or one binary, and you own the community's data, rules and history.
-	</Card>
-	<Card title="Build a client" icon="puzzle">
-		With `zaun-client`, apps and bots join communities, post, moderate and talk in voice. The
-		same object-oriented API runs in Rust, browsers, Node.js and Bun.
-	</Card>
-	<Card title="Write a bot" icon="rocket">
-		A Zaun bot is a small WebAssembly package, written in **TypeScript or Rust**, that runs
-		**inside your own host**, sandboxed, with
-		slash commands, buttons, selects and modals.
-	</Card>
-	<Card title="Read the reference" icon="open-book">
-		Generated API reference for the TypeScript bot SDK, the JavaScript client, the Rust crates and
-		the bot interface,
-		plus the `zaun-host` command line and configuration.
-	</Card>
+<CardGrid>
+	<LinkCard title="Run a community host" href="/guide/host/installing/" description="Install zaun-host with Docker or one binary on a PC, a VPS or a Raspberry Pi, and own your community's data, rules and history." />
+	<LinkCard title="Use the web app" href="/guide/web-app/" description="Join a community from your browser with Zaun Web: no install, no account, keys sealed in the browser." />
+	<LinkCard title="Write a bot" href="/guide/bots/quickstart/" description="A /ping bot in five minutes, in TypeScript or Rust. Bots are sandboxed WebAssembly that run inside the host." />
+	<LinkCard title="Build a client" href="/guide/client/installation/" description="Join communities, post, moderate and talk in voice from your own app with zaun-client: Rust, browsers, Node.js and Bun." />
 </CardGrid>
+
+## Look something up
+
+- **[Reference](/reference/)**: the TypeScript bot SDK, the JavaScript client, the Rust crates, the
+  bot WIT interface, and the `zaun-host` command line, configuration and limits.
+- **[Examples](/examples/)**: complete bots and a client, ready to copy.
+- **[FAQ](/resources/faq/)** and **[Glossary](/resources/glossary/)**.
+- **Search** (<kbd>Ctrl</kbd> <kbd>K</kbd>) finds words on every page; **Ask** (<kbd>Ctrl</kbd> <kbd>I</kbd>)
+  answers a question from these docs, with links to the pages it used.
 
 ## Bots you own
 

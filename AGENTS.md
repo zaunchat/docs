@@ -16,6 +16,9 @@ generated from the code repositories. Read `README.md` first.
 | `src/lib/markdown.ts` | turns MDX components into plain Markdown for the `.md` and llms outputs |
 | `src/plugins/remark-base.mjs` | prefixes the base path (`/docs`) to root-relative links |
 | `scripts/` | fetching sources, generating the reference, the link check |
+| `src/components/` | Starlight overrides: `PageTitle` (Markdown links), `Search` (search plus `Ask`) |
+| `src/routeData.ts` | route middleware: no "Edit page" link on generated reference pages |
+| `ask/` | the "Ask the docs" Cloudflare Worker (Workers AI + Vectorize) and its index sync; see `ask/README.md` |
 | `astro.config.mjs` | site, base, sidebar, plugins |
 
 ## Commands
@@ -27,7 +30,8 @@ npm run gen:fetch && npm run gen:wit && ZAUN_DOCS_SKIP_HEAVY=1 npm run gen:rust
 npm run build        # astro build + scripts/check-links.mjs
 ```
 
-A change is done when `npm run build` passes (0 broken links).
+A change is done when `npm run build` passes (0 broken links, 0 broken anchors). For `ask/`:
+`cd ask && npm ci && npm test && npm run typecheck`.
 
 ## Writing rules
 

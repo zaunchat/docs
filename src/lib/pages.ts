@@ -9,6 +9,7 @@ export const SECTIONS: { title: string; prefix: string }[] = [
   { title: 'Start here', prefix: 'guide/introduction' },
   { title: 'Start here', prefix: 'guide/what-is-zaun' },
   { title: 'Start here', prefix: 'guide/quick-start' },
+  { title: 'Start here', prefix: 'guide/web-app' },
   { title: 'Concepts', prefix: 'guide/concepts/' },
   { title: 'Running a host', prefix: 'guide/host/' },
   { title: 'Building a client (zaun-client)', prefix: 'guide/client/' },

@@ -90,23 +90,26 @@ export default defineConfig({
       editLink: { baseUrl: 'https://github.com/zaunchat/docs/edit/main/' },
       lastUpdated: false,
       customCss: ['./src/styles/custom.css'],
-      components: { PageTitle: './src/components/PageTitle.astro' },
+      components: { PageTitle: './src/components/PageTitle.astro', Search: './src/components/Search.astro' },
+      routeMiddleware: './src/routeData.ts',
       head: [
         { tag: 'link', attrs: { rel: 'alternate', type: 'text/plain', title: 'llms.txt', href: `${base === '/' ? '' : base}/llms.txt` } },
       ],
       plugins,
+      // The guide's sections stay open; Examples, Reference and Resources open on their own pages.
       sidebar: [
         {
           label: 'Start here',
-          items: ['guide/introduction', 'guide/what-is-zaun', 'guide/quick-start'],
+          items: ['guide/introduction', 'guide/what-is-zaun', 'guide/quick-start', 'guide/web-app'],
         },
         { label: 'Concepts', items: [{ autogenerate: { directory: 'guide/concepts' } }] },
         { label: 'Running a host', items: [{ autogenerate: { directory: 'guide/host' } }] },
         { label: 'Building a client', items: [{ autogenerate: { directory: 'guide/client' } }] },
         { label: 'Bots', items: [{ autogenerate: { directory: 'guide/bots' } }] },
-        { label: 'Examples', items: [{ autogenerate: { directory: 'examples' } }] },
+        { label: 'Examples', collapsed: true, items: [{ autogenerate: { directory: 'examples' } }] },
         {
           label: 'Reference',
+          collapsed: true,
           items: [
             'reference',
             'reference/zaun-host-cli',
@@ -126,7 +129,7 @@ export default defineConfig({
             { label: 'Bot WIT interface', collapsed: true, items: [{ autogenerate: { directory: 'reference/wit' } }] },
           ],
         },
-        { label: 'Resources', items: [{ autogenerate: { directory: 'resources' } }] },
+        { label: 'Resources', collapsed: true, items: [{ autogenerate: { directory: 'resources' } }] },
       ],
     }),
   ],

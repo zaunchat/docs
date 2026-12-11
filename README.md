@@ -12,6 +12,8 @@ The documentation site for [Zaun](https://github.com/zaunchat): running a host
 - **Reference**: generated from the code repositories on every deploy and every day.
 - **For AI tools**: `/llms.txt`, `/llms-full.txt`, every page as `<page>.md`, and
   `/api/index.json`.
+- **Ask the docs**: a question box (<kbd>Ctrl</kbd> <kbd>I</kbd>) answered from these docs by a
+  Cloudflare Worker (Workers AI + Vectorize) in `ask/`. See [`ask/README.md`](ask/README.md).
 
 Built with [Astro](https://astro.build) and [Starlight](https://starlight.astro.build).
 
@@ -63,6 +65,9 @@ gh api repos/zaunchat/docs/dispatches -f event_type=docs-update \
 
 Pages must be set to "GitHub Actions" in the repository settings. For a custom domain, set
 `DOCS_SITE` and `DOCS_BASE` (for example `https://docs.example.org` and `/`) in the workflow.
+
+After each deploy, the workflow's `index` job updates the Ask index from the built site (only
+changed chunks; needs the `ASK_INDEX_TOKEN` secret).
 
 Pull requests run `.github/workflows/ci.yml`: the same build, an offline check of every internal
 link, and a report of external links.
