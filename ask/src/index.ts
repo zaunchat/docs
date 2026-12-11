@@ -15,6 +15,7 @@
 import { focusQuery } from './prompt';
 import { addressKey, allowedOrigin, checkQuestion, day, type Limits } from './limits';
 import {
+  generated,
   messages,
   MIN_SCORE,
   normalizeQuestion,
@@ -60,7 +61,7 @@ interface IndexedChunk {
 const TOP_K = 20;
 const RERANK_MODEL = '@cf/baai/bge-reranker-base';
 /** Chunks given to the reranker, from both queries. */
-const RERANK_MAX = 30;
+const RERANK_MAX = 36;
 /** Wall-clock cap on one answer's generation. */
 const GENERATION_MS = 45_000;
 
@@ -118,7 +119,12 @@ async function retrieve(env: Env, question: string): Promise<Retrieved[]> {
   // query without them finds the section about the task itself. Both go to the reranker.
   const queries = [...new Set([question, focusQuery(question)])].filter((q) => q.length >= 3);
   const vectors = await embed(env, 'queries', queries);
-  const results = await Promise.all(vectors.map((v) => env.VECTORIZE.query(v, { topK: TOP_K, returnMetadata: 'all' })));
+  // And the question against hand-written pages only (guides, examples, the CLI and config
+  // reference): thousands of generated API items must not crowd out the page that explains.
+  const results = await Promise.all([
+    ...vectors.map((v) => env.VECTORIZE.query(v, { topK: TOP_K, returnMetadata: 'all' })),
+    env.VECTORIZE.query(vectors[0], { topK: 10, returnMetadata: 'all', filter: { kind: 'guide' } }),
+  ]);
   const best = new Map<string, VectorizeMatch>();
   for (const m of results.flatMap((r) => r.matches)) {
     if (m.score >= MIN_SCORE && (best.get(m.id)?.score ?? -1) < m.score) best.set(m.id, m);
@@ -216,13 +222,15 @@ async function ask(request: Request, env: Env, ctx: ExecutionContext, origin: st
   const question = check.question;
 
   const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
-  const burst = await env.ASK_BURST.limit({ key: ip });
+  // The eval (scripts/eval.ts) sends the index token: it skips the per-address limits.
+  const admin = authorized(request, env);
+  const burst = admin ? { success: true } : await env.ASK_BURST.limit({ key: ip });
   if (!burst.success) return json({ error: 'limit', retryAfter: 60 }, 429, { ...h, 'Retry-After': '60' });
 
   const st = state(env);
   const gen = await st.generation();
   const cacheKey = `${gen}:${await sha256(normalizeQuestion(question))}`;
-  const cached = await st.cacheGet(cacheKey);
+  const cached = admin ? null : await st.cacheGet(cacheKey);
   if (cached) {
     ctx.waitUntil(st.tally('cached'));
     const { sources: src, answer } = JSON.parse(cached) as { sources: Source[]; answer: string };
@@ -239,7 +247,9 @@ async function ask(request: Request, env: Env, ctx: ExecutionContext, origin: st
   }
 
   const now = Date.now();
-  const decision = await st.take(await addressKey(ip, env.IP_SALT ?? 'zaun-docs-ask', day(now)), limits(env), now);
+  const decision = admin
+    ? ({ ok: true } as const)
+    : await st.take(await addressKey(ip, env.IP_SALT ?? 'zaun-docs-ask', day(now)), limits(env), now);
   if (!decision.ok) {
     const status = decision.reason === 'busy' ? 503 : 429;
     const error = { busy: 'busy', address: 'limit_day', minute: 'limit' }[decision.reason];
@@ -300,7 +310,15 @@ async function upsert(env: Env, chunks: IndexedChunk[]): Promise<number> {
     chunks.map((c, i) => ({
       id: c.id,
       values: vectors[i],
-      metadata: { page: c.page, title: c.title, heading: c.heading, anchor: c.anchor, text: c.text.slice(0, 6000), hash: c.hash },
+      metadata: {
+        page: c.page,
+        kind: generated(c.page) ? 'api' : 'guide',
+        title: c.title,
+        heading: c.heading,
+        anchor: c.anchor,
+        text: c.text.slice(0, 6000),
+        hash: c.hash,
+      },
     })),
   );
   await state(env).recordUpserts(chunks.map((c) => ({ id: c.id, hash: c.hash })));

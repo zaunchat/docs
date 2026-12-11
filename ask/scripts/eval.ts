@@ -4,12 +4,13 @@
 //
 //   node ask/scripts/eval.ts                 # against ASK_API (default: the deployed Worker)
 //   node ask/scripts/eval.ts --verbose       # print every answer
+//   ASK_INDEX_TOKEN=… node ask/scripts/eval.ts  # past the per-address limits (60 a day)
 import { UNKNOWN } from '../src/prompt.ts';
 
 const api = (process.env.ASK_API ?? 'https://zaun-docs-ask.citizen6775.workers.dev').replace(/\/$/, '');
 const origin = process.env.ASK_ORIGIN ?? 'https://zaunchat.github.io';
 const verbose = process.argv.includes('--verbose');
-const PACE_MS = Number(process.env.ASK_PACE_MS ?? 7000);
+const PACE_MS = Number(process.env.ASK_PACE_MS ?? (process.env.ASK_INDEX_TOKEN ? 1000 : 7000));
 
 interface Case {
   q: string;
@@ -31,7 +32,7 @@ export const CASES: Case[] = [
   { q: 'Should I write my bot in TypeScript or Rust?', pages: ['guide/bots/typescript-or-rust'] },
   { q: 'Can a bot send a direct message to a member?', pages: ['guide/bots/direct-messages', 'examples/welcome-dm'] },
   { q: 'How do I join a community with zaun-client in JavaScript?', pages: ['guide/client/connecting', 'guide/quick-start', 'guide/client/installation'] },
-  { q: 'How do I edit or delete a message with zaun-client?', pages: ['guide/client/messages'] },
+  { q: 'How do I edit or delete a message with zaun-client?', pages: ['guide/client/messages', 'reference/js/zaun-client/classes/message'] },
   { q: 'How does a client join a voice channel?', pages: ['guide/client/voice'] },
   { q: 'How do typing indicators work?', pages: ['guide/client/typing', 'guide/concepts/typing-indicators'] },
   { q: 'Can the host read channel messages?', pages: ['guide/concepts/transport-and-trust', 'guide/what-is-zaun'] },
@@ -53,7 +54,12 @@ interface Source {
 async function ask(q: string): Promise<{ answer: string; sources: Source[]; status: number }> {
   const r = await fetch(`${api}/ask`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: origin },
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: origin,
+      // With the index token the Worker skips the per-address limits and the answer cache.
+      ...(process.env.ASK_INDEX_TOKEN ? { Authorization: `Bearer ${process.env.ASK_INDEX_TOKEN}` } : {}),
+    },
     body: JSON.stringify({ question: q }),
   });
   if (!r.ok) return { answer: await r.text(), sources: [], status: r.status };

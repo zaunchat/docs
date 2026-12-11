@@ -12,8 +12,12 @@ point it elsewhere, or `PUBLIC_ASK_API=` to leave the button out).
 ```
 question ─▶ Worker ─▶ checks (origin, length, burst limit, answer cache, daily counts)
                    ─▶ Workers AI embedding (@cf/qwen/qwen3-embedding-0.6b, "queries")
-                   ─▶ Vectorize (zaun-docs, 1024 dims, cosine): best 12 chunks
-                   ─▶ at most 6 excerpts, 3 a page, 8,000 characters, score ≥ 0.45
+                   ─▶ Vectorize (zaun-docs, 1024 dims, cosine): the 20 nearest chunks for the
+                      question and for it without product names, and the 10 nearest
+                      hand-written ones (metadata index on `kind`: guide or api)
+                   ─▶ reranked by @cf/baai/bge-reranker-base
+                   ─▶ at most 6 excerpts, 3 a page, 2 from generated API pages,
+                      8,000 characters, similarity ≥ 0.45; guides win ties
                    ─▶ Workers AI model (deepseek-v4.1-flash, gpt-oss-120b if it fails first),
                       fixed system prompt, excerpts and question as tagged data, ≤ 700 tokens out
                    ─▶ NDJSON stream to the page: sources, answer text, done
@@ -68,13 +72,15 @@ npm ci
 npm test               # chunking, limits, prompt assembly, stream parsing
 npm run typecheck
 npx wrangler dev       # needs a Cloudflare login (Workers AI and Vectorize run remotely)
-node scripts/eval.ts   # ~24 real questions against the deployed Worker; checks citations
+node scripts/eval.ts   # 24 real questions against the deployed Worker; checks citations
+                       # (with ASK_INDEX_TOKEN: past the per-address limits and the cache)
 ```
 
 ## Deploy
 
 ```sh
 npx wrangler vectorize create zaun-docs --dimensions=1024 --metric=cosine   # once
+npx wrangler vectorize create-metadata-index zaun-docs --property-name=kind --type=string
 npx wrangler secret put ASK_INDEX_TOKEN    # once; the same value as the repository secret
 npx wrangler secret put IP_SALT            # once; any random string
 npx wrangler deploy

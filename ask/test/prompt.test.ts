@@ -51,6 +51,16 @@ describe('selectContext', () => {
     expect(picked.map((p) => p.page)).toEqual(['answers-it', 'near-but-off']);
   });
 
+  it('prefers guides and takes at most two generated reference excerpts', () => {
+    const picked = selectContext([
+      { ...r('reference/js/zaun-client/classes/a', 0.7), rank: 0.9 },
+      { ...r('reference/rust/zaun-client/b', 0.7), rank: 0.85 },
+      { ...r('reference/wit/c', 0.7), rank: 0.8 },
+      { ...r('guide/client/voice', 0.7), rank: 0.82 },
+    ]);
+    expect(picked.map((p) => p.page)).toEqual(['guide/client/voice', 'reference/js/zaun-client/classes/a', 'reference/rust/zaun-client/b']);
+  });
+
   it('gives nothing when nothing is close (the Worker then answers "I don\'t know")', () => {
     expect(selectContext([r('a', 0.1)])).toEqual([]);
   });

@@ -17,6 +17,8 @@ const dry = args.includes('--dry-run');
 const api = (process.env.ASK_API ?? 'https://zaun-docs-ask.citizen6775.workers.dev').replace(/\/$/, '');
 const token = process.env.ASK_INDEX_TOKEN ?? '';
 const BATCH = 32;
+/** 2: chunks carry `kind` (guide or api), an indexed metadata field. */
+const INDEX_FORMAT = 2;
 const PARALLEL = 4;
 
 function* markdownFiles(dir: string): Generator<string> {
@@ -62,7 +64,9 @@ for (const file of markdownFiles(dist)) {
     }
     chunks.push({
       id: await chunkId(c.key),
-      hash: (await sha256(`${c.page}\n${anchor}\n${c.text}`)).slice(0, 32),
+      // INDEX_FORMAT is part of the hash: bump it when what the Worker stores per chunk changes,
+      // and the next sync re-embeds everything.
+      hash: (await sha256(`${INDEX_FORMAT}\n${c.page}\n${anchor}\n${c.text}`)).slice(0, 32),
       page: c.page,
       title: c.title,
       heading: c.heading,
