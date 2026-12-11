@@ -47,7 +47,8 @@ ASK_INDEX_TOKEN=… node scripts/sync-index.ts ../dist    # sync
 | Limit | Value | Where |
 |---|---|---|
 | Question length | 3 to 300 characters | `src/limits.ts` |
-| Burst, per address | 10 a minute | `ASK_BURST` rate-limit binding |
+| Burst, per address | 10 a minute, cached answers included (approximate, per location) | `ASK_BURST` rate-limit binding |
+| Per address, a minute | 10 questions sent to a model (exact) | Durable Object |
 | Per address, a day (UTC) | 60 questions | `ADDRESS_DAILY`, Durable Object |
 | Everyone, a day (UTC) | 400 questions answered by a model, then "busy" | `DAILY_BUDGET`, Durable Object |
 | Answer cache | 1 hour, by normalised question (hash) | `CACHE_SECONDS`, Durable Object |

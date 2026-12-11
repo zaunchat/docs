@@ -1,14 +1,19 @@
 // The abuse limits' decisions, pure, so the tests can drive them. The Durable Object
-// (`state.ts`) keeps the counts; the Workers rate-limit binding handles the per-minute burst.
+// (`state.ts`) keeps the counts; the Workers rate-limit binding in front catches bursts early.
 
 export interface Limits {
   /** Questions one address may ask a day (UTC). */
   perAddressDay: number;
+  /**
+   * Questions one address may send to a model a minute. Exact (counted in the Durable Object);
+   * the rate-limit binding in front of it is approximate and also covers cached answers.
+   */
+  perAddressMinute: number;
   /** Questions answered by the model a day, for everyone: past it the feature says "busy". */
   globalDay: number;
 }
 
-export type Decision = { ok: true } | { ok: false; reason: 'address' | 'busy'; retryAfter: number };
+export type Decision = { ok: true } | { ok: false; reason: 'minute' | 'address' | 'busy'; retryAfter: number };
 
 /** Questions longer than this are refused before anything runs. */
 export const MAX_QUESTION = 300;
@@ -30,10 +35,16 @@ export function secondsToMidnight(now: number): number {
  * Whether one more question may go to the model, given today's counts before it. The global
  * budget is checked first: when it is spent, everyone gets "busy", whatever their own count.
  */
-export function decide(addressCount: number, globalCount: number, limits: Limits, now: number): Decision {
+export function decide(addressCount: number, globalCount: number, limits: Limits, now: number, minuteCount = 0): Decision {
   if (globalCount >= limits.globalDay) return { ok: false, reason: 'busy', retryAfter: secondsToMidnight(now) };
   if (addressCount >= limits.perAddressDay) return { ok: false, reason: 'address', retryAfter: secondsToMidnight(now) };
+  if (minuteCount >= limits.perAddressMinute) return { ok: false, reason: 'minute', retryAfter: 60 - (Math.floor(now / 1000) % 60) };
   return { ok: true };
+}
+
+/** The UTC minute a time falls in, for the per-minute count: `2026-12-11T12:00`. */
+export function minute(now: number): string {
+  return new Date(now).toISOString().slice(0, 16);
 }
 
 export type QuestionCheck = { ok: true; question: string } | { ok: false; reason: 'empty' | 'too_short' | 'too_long' };

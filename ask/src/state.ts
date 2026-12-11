@@ -4,7 +4,7 @@
 // this scale and makes every count exact.
 import { DurableObject } from 'cloudflare:workers';
 
-import { day, decide, type Decision, type Limits } from './limits';
+import { day, decide, minute, type Decision, type Limits } from './limits';
 
 export class AskState extends DurableObject {
   private sql: SqlStorage;
@@ -40,9 +40,12 @@ export class AskState extends DurableObject {
     this.sql.exec('DELETE FROM counts WHERE day < ?', day(now - 7 * 86_400_000));
     // Address rows live one day only: they are hashes with the day in them, of no use later.
     this.sql.exec("DELETE FROM counts WHERE day < ? AND key LIKE 'a:%'", d);
-    const decision = decide(this.count(d, `a:${address}`), this.count(d, 'global'), limits, now);
+    const m = `a:${address}@${minute(now)}`;
+    this.sql.exec("DELETE FROM counts WHERE key LIKE 'a:%@%' AND key NOT LIKE ?", `%@${minute(now)}`);
+    const decision = decide(this.count(d, `a:${address}`), this.count(d, 'global'), limits, now, this.count(d, m));
     if (decision.ok) {
       this.bump(d, `a:${address}`);
+      this.bump(d, m);
       this.bump(d, 'global');
     } else this.bump(d, `limited:${decision.reason}`);
     return decision;

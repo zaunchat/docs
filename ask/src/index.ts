@@ -69,7 +69,7 @@ function state(env: Env) {
 }
 
 function limits(env: Env): Limits {
-  return { perAddressDay: Number(env.ADDRESS_DAILY) || 60, globalDay: Number(env.DAILY_BUDGET) || 400 };
+  return { perAddressDay: Number(env.ADDRESS_DAILY) || 60, perAddressMinute: 10, globalDay: Number(env.DAILY_BUDGET) || 400 };
 }
 
 function cors(origin: string | null): Record<string, string> {
@@ -242,7 +242,8 @@ async function ask(request: Request, env: Env, ctx: ExecutionContext, origin: st
   const decision = await st.take(await addressKey(ip, env.IP_SALT ?? 'zaun-docs-ask', day(now)), limits(env), now);
   if (!decision.ok) {
     const status = decision.reason === 'busy' ? 503 : 429;
-    return json({ error: decision.reason === 'busy' ? 'busy' : 'limit_day', retryAfter: decision.retryAfter }, status, {
+    const error = { busy: 'busy', address: 'limit_day', minute: 'limit' }[decision.reason];
+    return json({ error, retryAfter: decision.retryAfter }, status, {
       ...h,
       'Retry-After': String(decision.retryAfter),
     });

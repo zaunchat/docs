@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { addressKey, allowedOrigin, checkQuestion, day, decide, MAX_QUESTION, secondsToMidnight } from '../src/limits';
+import { addressKey, allowedOrigin, checkQuestion, day, decide, MAX_QUESTION, minute, secondsToMidnight } from '../src/limits';
 
-const limits = { perAddressDay: 60, globalDay: 400 };
+const limits = { perAddressDay: 60, perAddressMinute: 10, globalDay: 400 };
 const noon = Date.UTC(2026, 11, 11, 12, 0, 0);
 
 describe('decide', () => {
@@ -18,6 +18,14 @@ describe('decide', () => {
   it('says busy for everyone once the global budget is spent, first', () => {
     expect(decide(0, 400, limits, noon)).toMatchObject({ ok: false, reason: 'busy' });
     expect(decide(60, 400, limits, noon)).toMatchObject({ ok: false, reason: 'busy' });
+  });
+});
+
+describe('per minute', () => {
+  it('refuses the eleventh question in a minute until the minute ends', () => {
+    expect(decide(5, 5, limits, noon + 15_000, 9)).toEqual({ ok: true });
+    expect(decide(5, 5, limits, noon + 15_000, 10)).toEqual({ ok: false, reason: 'minute', retryAfter: 45 });
+    expect(minute(noon + 15_000)).toBe('2026-12-11T12:00');
   });
 });
 
