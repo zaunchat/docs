@@ -90,6 +90,8 @@ const examples = [
 <script>
 	import { renderAnswer, type AskSource } from '../lib/ask-render';
 
+	type Highlight = typeof import('../lib/ask-highlight');
+
 	const MESSAGES: Record<string, string> = {
 		limit: 'That’s a lot of questions in a minute. Wait a moment, then ask again.',
 		limit_day: 'You’ve asked today’s share of questions. It resets at midnight UTC; search still works.',
@@ -115,7 +117,11 @@ const examples = [
 		#actions = this.querySelector<HTMLElement>('[data-ask-actions]')!;
 		#examples = this.querySelector<HTMLElement>('[data-ask-examples]')!;
 		#text = '';
+		#sourcesNow: AskSource[] = [];
 		#controller: AbortController | null = null;
+		/** The syntax highlighter, loaded the first time the panel opens. */
+		#hl: Highlight | null = null;
+		#hlLoading: Promise<Highlight> | null = null;
 
 		connectedCallback() {
 			const open = this.querySelector<HTMLButtonElement>('[data-ask-open]')!;
@@ -163,12 +169,60 @@ const examples = [
 				this.#input.focus();
 			});
 			this.#dialog.addEventListener('close', () => this.#controller?.abort());
+			// Copy buttons on the answer's code blocks.
+			this.#answer.addEventListener('click', (e) => {
+				const button = (e.target as Element).closest<HTMLButtonElement>('.zaun-ask-code-copy');
+				if (!button) return;
+				navigator.clipboard.writeText(button.dataset.code ?? '').then(
+					() => {
+						button.textContent = 'Copied';
+						setTimeout(() => (button.textContent = 'Copy'), 1500);
+					},
+					() => this.#say('Couldn’t copy: select the code and copy it instead.'),
+				);
+			});
 		}
 
 		open() {
+			this.#hlLoading ??= import('../lib/ask-highlight').then((m) => {
+				m.warm();
+				this.#hl = m;
+				if (this.#text) this.#render();
+				return m;
+			});
 			if (!this.#dialog.open) this.#dialog.showModal();
 			this.#input.focus();
 			if (!this.#text) void this.#checkHealth();
+		}
+
+		/**
+		 * Renders the answer so far. Closed code blocks are highlighted when their colours are
+		 * ready; the ones that aren't yet are highlighted in the background, then rendered again.
+		 */
+		#render() {
+			const pending: Promise<void>[] = [];
+			const hl = this.#hl;
+			const frag = renderAnswer(this.#text, this.#sourcesNow, document, {
+				highlight: (lang, code) => {
+					const grammar = hl?.grammarOf(lang);
+					if (!hl || !grammar) return null;
+					const lines = hl.cached(grammar, code);
+					if (lines) return hl.tokenNodes(lines);
+					pending.push(hl.prepare(grammar, code));
+					return null;
+				},
+			});
+			this.#answer.replaceChildren(frag);
+			if (pending.length) {
+				const text = this.#text;
+				void Promise.all(pending)
+					.then(() => {
+						if (this.#text === text) this.#render();
+					})
+					.catch(() => {
+						/* Plain text it stays. */
+					});
+			}
 		}
 
 		/** Safari has no `closedby` yet: close on a click on the backdrop. */
@@ -204,6 +258,7 @@ const examples = [
 		#reset() {
 			this.#controller?.abort();
 			this.#text = '';
+			this.#sourcesNow = [];
 			this.#answer.hidden = true;
 			this.#answer.replaceChildren();
 			this.#sources.replaceChildren();
@@ -254,8 +309,9 @@ const examples = [
 							this.#say('Writing an answer…');
 						} else if (ev.t === 'delta') {
 							this.#text += ev.text ?? '';
+							this.#sourcesNow = sources;
 							this.#answer.hidden = false;
-							this.#answer.replaceChildren(renderAnswer(this.#text, sources));
+							this.#render();
 						} else if (ev.t === 'done') {
 							finished = true;
 						} else if (ev.t === 'error') {
@@ -387,6 +443,8 @@ const examples = [
 		color: var(--sl-color-gray-1);
 		box-shadow: var(--sl-shadow-lg);
 		overscroll-behavior: contain;
+		scrollbar-width: thin;
+		scrollbar-color: var(--zaun-scrollbar-thumb, auto) transparent;
 	}
 	.zaun-ask::backdrop {
 		background: color-mix(in srgb, var(--sl-color-black) 55%, transparent);
@@ -532,13 +590,66 @@ const examples = [
 		font-size: var(--sl-text-base);
 		line-height: 1.65;
 	}
-	.zaun-ask-answer :global(pre) {
-		overflow-x: auto;
-		padding: 0.6rem 0.75rem;
+	/* Code in answers: as the docs' code blocks look, a language label and a copy button on top,
+	   GitHub light / dark dimmed colours (custom properties set per token), long lines wrapped. */
+	.zaun-ask-answer :global(.zaun-ask-code) {
+		margin: 0.75rem 0;
+		border: 1px solid var(--sl-color-hairline-light);
+		border-radius: 0.5rem;
+		background: var(--zaun-code-bg, var(--sl-color-gray-6));
+		overflow: hidden;
+	}
+	.zaun-ask-answer :global(.zaun-ask-code figcaption) {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0.2rem 0.35rem 0.2rem 0.75rem;
+		border-bottom: 1px solid var(--sl-color-hairline-light);
+		font-size: var(--sl-text-xs);
+		color: var(--sl-color-gray-3);
+	}
+	.zaun-ask-answer :global(.zaun-ask-code-copy) {
+		padding: 0.1rem 0.55rem;
 		border: 1px solid var(--sl-color-gray-5);
-		border-radius: 0.4rem;
+		border-radius: 0.3rem;
 		background: var(--sl-color-gray-6);
-		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-2);
+		font: inherit;
+		cursor: pointer;
+	}
+	.zaun-ask-answer :global(.zaun-ask-code-copy:hover) {
+		color: var(--sl-color-white);
+		border-color: var(--sl-color-gray-4);
+	}
+	.zaun-ask-answer :global(.zaun-ask-code pre) {
+		margin: 0;
+		padding: 0.65rem 0.75rem;
+		border: 0;
+		background: none;
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-code, 0.875rem);
+		line-height: 1.6;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		overflow-x: auto;
+		scrollbar-width: thin;
+		scrollbar-color: var(--zaun-scrollbar-thumb, auto) transparent;
+	}
+	.zaun-ask-answer :global(.zaun-ask-code code) {
+		font: inherit;
+		background: none;
+		padding: 0;
+		color: var(--sl-color-gray-1);
+	}
+	.zaun-ask-answer :global(.zaun-ask-code code span) {
+		color: var(--shiki-light);
+		font-style: var(--shiki-light-font-style, inherit);
+		font-weight: var(--shiki-light-font-weight, inherit);
+	}
+	:global(:root:not([data-theme='light'])) .zaun-ask-answer :global(.zaun-ask-code code span) {
+		color: var(--shiki-dark);
+		font-style: var(--shiki-dark-font-style, inherit);
+		font-weight: var(--shiki-dark-font-weight, inherit);
 	}
 	.zaun-ask-answer :global(.zaun-ask-cite) {
 		font-size: 0.8em;
