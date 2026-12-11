@@ -203,3 +203,37 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  # Brings the "Ask the docs" index (ask/) up to date with the site just deployed: only new or
+  # changed chunks are embedded, removed ones are deleted. Needs the ASK_INDEX_TOKEN secret (the
+  # Worker's bearer for its /admin/ routes); skipped without it.
+  index:
+    name: Update the Ask index
+    needs: [build, deploy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      ASK_INDEX_TOKEN: ${{ secrets.ASK_INDEX_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: ask
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v8
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/site
+      - name: Sync the index
+        run: |
+          set -euo pipefail
+          if [[ -z "$ASK_INDEX_TOKEN" ]]; then
+            echo "::notice::No ASK_INDEX_TOKEN secret: the Ask index was not updated."
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/dist"
+          tar -xf "$RUNNER_TEMP/site/artifact.tar" -C "$RUNNER_TEMP/dist"
+          node ask/scripts/sync-index.ts "$RUNNER_TEMP/dist"

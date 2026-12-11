@@ -1,0 +1,71 @@
+# "Ask the docs" Worker (ask/): type-check and unit-test it on every push and pull request that
+# touches it; on main, deploy it when the repository has a CLOUDFLARE_API_TOKEN secret (see
+# ask/README.md for its scopes). Without the secret the Worker is deployed by hand
+# (`cd ask && npx wrangler deploy`) and this workflow only tests.
+name: Ask
+
+on:
+  push:
+    branches: [main]
+    paths: ["ask/**", ".github/workflows/ask.yml"]
+  pull_request:
+    paths: ["ask/**", ".github/workflows/ask.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ask-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: ask
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: ask/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Chunk the guide (no network)
+        working-directory: .
+        run: |
+          npm ci
+          npm run build
+          node ask/scripts/sync-index.ts dist --dry-run
+
+  deploy:
+    name: Deploy the Worker
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: ask/package-lock.json
+      - run: npm ci
+      - name: Deploy
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "::notice::No CLOUDFLARE_API_TOKEN secret: the Worker is deployed by hand (cd ask && npx wrangler deploy)."
+            exit 0
+          fi
+          npx wrangler deploy

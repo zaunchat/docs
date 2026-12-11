@@ -11,3 +11,7 @@ src/content/docs/reference/rust/*/
 src/content/docs/reference/wit/*
 !src/content/docs/reference/wit/index.md
 .DS_Store
+
+# The Ask Worker: wrangler state and generated runtime types (npm run typecheck makes them)
+ask/.wrangler/
+ask/worker-configuration.d.ts

@@ -1,0 +1,30 @@
+// "Ask the docs" (see README.md). Deployed by hand or by .github/workflows/ask.yml:
+//   npx wrangler deploy
+// Secrets (wrangler secret put): ASK_INDEX_TOKEN (the index sync's bearer), IP_SALT.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "zaun-docs-ask",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  "ai": { "binding": "AI" },
+  "vectorize": [{ "binding": "VECTORIZE", "index_name": "zaun-docs" }],
+  "durable_objects": { "bindings": [{ "name": "STATE", "class_name": "AskState" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AskState"] }],
+  // A burst limit per address: 10 questions a minute (per Cloudflare location).
+  "ratelimits": [{ "name": "ASK_BURST", "namespace_id": "8101", "simple": { "limit": 10, "period": 60 } }],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://zaunchat.github.io,http://localhost:4321,http://127.0.0.1:4321",
+    "DOCS_BASE": "/docs",
+    // Tried in order; the second answers when the first fails before its first word.
+    "MODELS": "@cf/deepseek-ai/deepseek-v4.1-flash-1017,@cf/openai/gpt-oss-120b",
+    "EMBED_MODEL": "@cf/qwen/qwen3-embedding-0.6b",
+    // Questions sent to a model a day, for everyone, before the feature says "busy".
+    "DAILY_BUDGET": "400",
+    // Questions one address may ask a day.
+    "ADDRESS_DAILY": "60",
+    "MAX_OUTPUT_TOKENS": "700",
+    "CACHE_SECONDS": "3600"
+  }
+}
